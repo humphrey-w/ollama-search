@@ -33,6 +33,8 @@ REPL_HELP = """Available commands:
   /thinking on|off Toggle visibility of model <think> reasoning
   /exit, /quit   Exit interactive chat (or press Ctrl+D)"""
 
+_REPL_INPUT_PROMPT = "\001\033[1;34m\002>>> \001\033[0m\002"
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line argument parser."""
@@ -283,7 +285,7 @@ def run_repl(
 
     while True:
         try:
-            user_input = input("\033[1;34m>>> \033[0m").strip()
+            user_input = input(_REPL_INPUT_PROMPT).strip()
         except EOFError:
             print()
             return 0

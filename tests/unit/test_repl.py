@@ -113,6 +113,31 @@ def test_cli_repl_handles_commands_and_exit(capsys) -> None:
     assert "General Kenobi!" in captured
 
 
+def test_repl_long_prompt_uses_readline_safe_prompt(capsys) -> None:
+    # pylint: disable=unused-argument
+    """Test wrapped input prompt markers and preserve long user input."""
+    long_prompt = (
+        "What are the latest changes in the Linux kernel, and which version "
+        "includes them?"
+    )
+    prompts: list[str] = []
+
+    def fake_input(prompt: str) -> str:
+        prompts.append(prompt)
+        return long_prompt if len(prompts) == 1 else "/exit"
+
+    orch = Orchestrator(model="llama3.1:8b")
+    with (
+        patch("builtins.input", side_effect=fake_input),
+        patch.object(cli, "_execute_turn", return_value=True) as execute_turn,
+    ):
+        assert cli.run_repl(orch) == 0
+
+    # pylint: disable=protected-access
+    assert prompts == [cli._REPL_INPUT_PROMPT, cli._REPL_INPUT_PROMPT]
+    assert execute_turn.call_args.args[1] == long_prompt
+
+
 def test_answer_urls_are_replaced_with_numbered_citations() -> None:
     """Test that source URLs in answers become numbered Markdown links."""
     sources = [
@@ -120,6 +145,7 @@ def test_answer_urls_are_replaced_with_numbered_citations() -> None:
         cli.Source(title="Testing", url="https://pytest.org"),
     ]
 
+    # pylint: disable=protected-access
     answer = cli._add_source_citations(
         "See https://python.org and https://pytest.org.",
         sources,
