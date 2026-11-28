@@ -3,12 +3,10 @@ import argparse
 import os
 import sys
 
-try:
-    # Enables command history and line editing in the REPL
-    import readline  # pylint: disable=unused-import  # noqa: F401
-except ImportError:
-    pass
-
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding.key_processor import KeyPressEvent
 from ollama_web_search.config import DEFAULT_MODEL
 from ollama_web_search.ollama_client import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
@@ -31,9 +29,25 @@ REPL_HELP = """Available commands:
   /history       Show message count in current session
   /search on|off Toggle web search
   /thinking on|off Toggle visibility of model <think> reasoning
+  Enter          Insert a newline in the prompt
+  Esc, then Enter Submit the complete prompt
   /exit, /quit   Exit interactive chat (or press Ctrl+D)"""
 
-_REPL_INPUT_PROMPT = "\001\033[1;34m\002>>> \001\033[0m\002"
+_REPL_INPUT_PROMPT = ANSI("\033[1;34m>>> \033[0m")
+
+
+def _create_repl_session() -> PromptSession[str]:
+    """Create the multiline prompt editor with an explicit submit binding."""
+    key_bindings = KeyBindings()
+
+    @key_bindings.add("escape", "enter")
+    def _accept_multiline(event: KeyPressEvent) -> None:
+        event.current_buffer.validate_and_handle()
+
+    return PromptSession(
+        multiline=True,
+        key_bindings=key_bindings,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -280,12 +294,14 @@ def run_repl(
     print(
         f"\033[1mOllama Chat\033[0m (model: {orchestrator.model},"
         f"search: {search_status}) "
-        "— type /help for commands, /exit to quit.\n"
+        "— Enter for new line, Esc then Enter to send; "
+        "type /help for commands, /exit to quit.\n"
     )
+    session = _create_repl_session()
 
     while True:
         try:
-            user_input = input(_REPL_INPUT_PROMPT).strip()
+            user_input = session.prompt(_REPL_INPUT_PROMPT).strip()
         except EOFError:
             print()
             return 0

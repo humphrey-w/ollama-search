@@ -7,17 +7,19 @@ from ollama_web_search import cli
 def test_repl_multi_turn_end_to_end_http(
     mock_ollama_url: tuple[str, list[list[dict]]],
     mock_searxng_url: str,
+    prompt_session_stub,
     capsys,
 ) -> None:
     """Verifies multi-turn REPL flow across real local Ollama and SearXNG HTTP
     servers."""
     ollama_url, captured_histories = mock_ollama_url
-    inputs = iter([
+    inputs = [
         "What is the latest kernel?", "What did I just ask?", "/exit"
-    ])
+    ]
+    session = prompt_session_stub(inputs)
 
     with (
-        patch("builtins.input", side_effect=inputs),
+        patch.object(cli, "_create_repl_session", return_value=session),
         patch("ollama_web_search.ollama_client.OLLAMA_BASE_URL", ollama_url),
         patch("ollama_web_search.tools.searxng.SEARXNG_BASE_URL",
               mock_searxng_url),

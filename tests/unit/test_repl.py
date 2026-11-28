@@ -57,6 +57,7 @@ def test_orchestrator_rolls_back_on_interruption() -> None:
     ])
 
     def _aborting_stream():
+        """Yield a partial response, then simulate user interruption."""
         yield {
             "message": {"role": "assistant", "content": "Partial"},
             "done": False
@@ -82,7 +83,10 @@ def test_orchestrator_rolls_back_on_interruption() -> None:
     assert orch.turn_count == 0
 
 
-def test_cli_repl_handles_commands_and_exit(capsys) -> None:
+def test_cli_repl_handles_commands_and_exit(
+    capsys,
+    prompt_session_stub,
+) -> None:
     """Test that the CLI REPL handles commands and exits cleanly."""
     user_inputs = iter(["/search off", "/history", "Hello there", "/exit"])
 
@@ -97,8 +101,11 @@ def test_cli_repl_handles_commands_and_exit(capsys) -> None:
         },
     ])
 
+    session = prompt_session_stub(list(user_inputs))
     with (
-        patch("builtins.input", side_effect=user_inputs),
+        patch.object(
+            cli, "_create_repl_session", return_value=session
+        ) as factory,
         patch(
             "ollama_web_search.ollama_client.chat_stream",
             return_value=stream,
@@ -111,31 +118,41 @@ def test_cli_repl_handles_commands_and_exit(capsys) -> None:
     assert "[Web search disabled]" in captured
     assert "[Turns: 0 | Messages in context: 1]" in captured
     assert "General Kenobi!" in captured
+    factory.assert_called_once_with()
 
 
-def test_repl_long_prompt_uses_readline_safe_prompt(capsys) -> None:
+def test_repl_submits_multiline_prompt_as_one_turn(
+    capsys,
+    prompt_session_stub,
+) -> None:
     # pylint: disable=unused-argument
-    """Test wrapped input prompt markers and preserve long user input."""
-    long_prompt = (
-        "What are the latest changes in the Linux kernel, and which version "
-        "includes them?"
-    )
-    prompts: list[str] = []
-
-    def fake_input(prompt: str) -> str:
-        prompts.append(prompt)
-        return long_prompt if len(prompts) == 1 else "/exit"
+    """Test that multiline editor input reaches the turn as one prompt."""
+    pasted_prompt = "Summarize this:\n- First point\n- Second point"
+    session = prompt_session_stub([pasted_prompt, "/exit"])
 
     orch = Orchestrator(model="llama3.1:8b")
     with (
-        patch("builtins.input", side_effect=fake_input),
+        patch.object(
+            cli, "_create_repl_session", return_value=session
+        ) as factory,
         patch.object(cli, "_execute_turn", return_value=True) as execute_turn,
     ):
         assert cli.run_repl(orch) == 0
 
-    # pylint: disable=protected-access
-    assert prompts == [cli._REPL_INPUT_PROMPT, cli._REPL_INPUT_PROMPT]
-    assert execute_turn.call_args.args[1] == long_prompt
+    factory.assert_called_once_with()
+    assert len(session.prompts) == 2
+    assert execute_turn.call_args.args[1] == pasted_prompt
+
+
+def test_repl_multiline_session_submits_with_escape_enter() -> None:
+    """Test that the prompt editor has an explicit multiline submit binding."""
+    session = cli._create_repl_session()  # pylint: disable=protected-access
+    binding_keys = [
+        tuple(str(key) for key in binding.keys)
+        for binding in session.app.key_bindings.bindings
+    ]
+
+    assert ("Keys.Escape", "Keys.ControlM") in binding_keys
 
 
 def test_answer_urls_are_replaced_with_numbered_citations() -> None:

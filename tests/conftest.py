@@ -2,10 +2,29 @@
 import json
 import threading
 import urllib.parse
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Iterator
 
 import pytest
+
+
+class _PromptSessionStub:
+    """Queued multiline responses for REPL tests."""
+
+    def __init__(self, inputs: list[str]) -> None:
+        self.inputs = iter(inputs)
+        self.prompts: list[object] = []
+
+    def prompt(self, message: object) -> str:
+        self.prompts.append(message)
+        return next(self.inputs)
+
+
+@pytest.fixture
+def prompt_session_stub() -> Callable[[list[str]], _PromptSessionStub]:
+    """Provide a factory for a queued prompt session test double."""
+    return _PromptSessionStub
 
 
 class _MockSearXNGHandler(BaseHTTPRequestHandler):
