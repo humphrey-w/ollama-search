@@ -1,7 +1,9 @@
 """The entry point for the Ollama Search CLI."""
 import argparse
 import os
+import re
 import sys
+from urllib.parse import quote
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
@@ -10,7 +12,11 @@ from prompt_toolkit.key_binding.key_processor import KeyPressEvent
 from ollama_web_search.config import DEFAULT_MODEL
 from ollama_web_search.ollama_client import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models import (
+    Source,
+    ToolResult,
+    is_linkable_source_url,
+)
 
 try:
     from rich.console import Console
@@ -34,6 +40,21 @@ REPL_HELP = """Available commands:
   /exit, /quit   Exit interactive chat (or press Ctrl+D)"""
 
 _REPL_INPUT_PROMPT = ANSI("\033[1;34m>>> \033[0m")
+_CITATION_PATTERN = re.compile(r"\[S(\d+)\]")
+_MARKDOWN_LINK_PATTERN = re.compile(
+    r"!?\[([^\[\]]*)\]\(\s*(?:<[^>]*>|[^)]*)\)"
+)
+_RAW_URL_PATTERN = re.compile(
+    r"(?i)\b(?:https?://|www\.)[^\s<>()\]]+"
+)
+_HTML_ANCHOR_PATTERN = re.compile(
+    r"(?is)<a\b[^>]*>(.*?)</a>"
+)
+_OSC_ESCAPE_PATTERN = re.compile(
+    r"\x1b\].*?(?:\x07|\x1b\\)",
+    re.DOTALL,
+)
+_CSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def _create_repl_session() -> PromptSession[str]:
@@ -101,18 +122,47 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _add_source_citations(
+def _render_source_citations(
     answer: str,
-    sources: list[Source],
+    sources: dict[str, Source],
+    *,
+    rich_output: bool,
 ) -> str:
-    """Convert source URLs cited by the model into numbered Markdown links."""
-    cited = answer
-    for index, source in enumerate(sources, start=1):
-        cited = cited.replace(
+    """Render only validated source markers as clickable links."""
+    citations: dict[str, str] = {}
+
+    def preserve_citation(match: re.Match[str]) -> str:
+        source_id = f"S{match.group(1)}"
+        source = sources.get(source_id)
+        if source is None or not is_linkable_source_url(source.url):
+            return ""
+        placeholder = f"\x00CITATION{len(citations)}\x00"
+        label = source_id[1:]
+        safe_url = quote(
             source.url,
-            f"[{index}]({source.url})",
+            safe=":/?&=#%+;,@!$'*-._~",
         )
-    return cited
+        citations[placeholder] = (
+            f"[{label}]({safe_url})"
+            if rich_output
+            else f"[{label}] {source.url}"
+        )
+        return placeholder
+
+    def remove_untrusted_url(match: re.Match[str]) -> str:
+        url = match.group(0)
+        return url[len(url.rstrip(".,!?;:")):]
+
+    answer = _OSC_ESCAPE_PATTERN.sub("", answer)
+    answer = _CSI_ESCAPE_PATTERN.sub("", answer).replace("\x1b", "")
+    answer = _CITATION_PATTERN.sub(preserve_citation, answer)
+    answer = _HTML_ANCHOR_PATTERN.sub(r"\1", answer)
+    answer = _MARKDOWN_LINK_PATTERN.sub(r"\1", answer)
+    answer = _RAW_URL_PATTERN.sub(remove_untrusted_url, answer)
+    answer = answer.replace("[", r"\[").replace("]", r"\]")
+    for placeholder, link in citations.items():
+        answer = answer.replace(placeholder, link)
+    return answer
 
 
 def _execute_turn(
@@ -131,8 +181,16 @@ def _execute_turn(
         and "NO_COLOR" not in os.environ
     )
     rich_no_color = no_color or "NO_COLOR" in os.environ
-    sources: list[Source] = []
+    sources: dict[str, Source] = {}
     status_live = None
+
+    def collect_sources(output: ToolResult) -> None:
+        for source in output.sources:
+            if (
+                source.citation_id
+                and is_linkable_source_url(source.url)
+            ):
+                sources.setdefault(source.citation_id, source)
 
     if use_rich:
         console = Console(no_color=rich_no_color)
@@ -153,23 +211,14 @@ def _execute_turn(
         def on_result(
             name: str,
             _args: dict,
-            output: str | ToolResult,
+            output: ToolResult,
         ) -> None:
             nonlocal status_live
             if status_live is not None:
                 status_live.stop()
                 status_live = None
-            if isinstance(output, ToolResult):
-                for source in output.sources:
-                    if not any(
-                        existing.url == source.url
-                        for existing in sources
-                    ):
-                        sources.append(source)
-                result_text = output.text
-            else:
-                result_text = output
-            if "error" not in result_text.lower():
+            collect_sources(output)
+            if "error" not in output.text.lower():
                 status_console.print(
                     Text(f"✓ {name.replace('_', ' ').title()} complete",
                          style="dim")
@@ -184,16 +233,10 @@ def _execute_turn(
         def on_result(
             name: str,
             _args: dict,
-            output: str | ToolResult,
+            output: ToolResult,
         ) -> None:
             del name
-            if isinstance(output, ToolResult):
-                for source in output.sources:
-                    if not any(
-                        existing.url == source.url
-                        for existing in sources
-                    ):
-                        sources.append(source)
+            collect_sources(output)
 
     orchestrator.on_tool_status = on_status
     orchestrator.on_tool_result = on_result
@@ -203,7 +246,7 @@ def _execute_turn(
             console.print("[bold cyan]Assistant[/bold cyan]")
             answer = ""
             live = Live(
-                Markdown(""),
+                Text(""),
                 console=console,
                 transient=True,
                 refresh_per_second=12,
@@ -212,32 +255,30 @@ def _execute_turn(
             try:
                 for chunk in orchestrator.run_turn(prompt):
                     answer += chunk
-                    live.update(Markdown(answer), refresh=True)
+                    live.update(Text(_render_source_citations(
+                        answer,
+                        sources,
+                        rich_output=False,
+                    )), refresh=True)
             finally:
                 live.stop()
                 if status_live is not None:
                     status_live.stop()
                     status_live = None
-            console.print(Markdown(_add_source_citations(answer, sources)))
+            console.print(Markdown(_render_source_citations(
+                answer,
+                sources,
+                rich_output=True,
+            )))
         else:
             answer = ""
             for chunk in orchestrator.run_turn(prompt):
                 answer += chunk
-                print(chunk, end="", flush=True)
-            print()
-
-        if sources:
-            if use_rich:
-                console.print()
-                console.print("[bold]Sources[/bold]")
-                for index, source in enumerate(sources, start=1):
-                    console.print(Markdown(
-                        f"{index}. [{source.title}]({source.url})"
-                    ))
-            else:
-                print("\nSources:")
-                for index, source in enumerate(sources, start=1):
-                    print(f"{index}. {source.title} — {source.url}")
+            print(_render_source_citations(
+                answer,
+                sources,
+                rich_output=False,
+            ))
         return True
     except OllamaConnectionError as e:
         print(f"\nError: {e}", file=sys.stderr)

@@ -28,7 +28,8 @@ def test_repl_multi_turn_end_to_end_http(
 
     out = capsys.readouterr().out
     assert exit_code == 0
-    assert "Kernel is 6.12." in out
+    assert "Kernel is 6.12 [1] https://example.org." in out
+    assert "Sources:" not in out
     assert "You previously asked: What is the latest kernel?" in out
 
     # Confirm Turn 2's HTTP payload carried Turn 1's full message chain

@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.tools import create_tool_dispatcher
-from ollama_web_search.models import ToolResult
+from ollama_web_search.models import Source, ToolResult
 
 
 def test_direct_reply_without_tool_call():
@@ -62,7 +62,11 @@ def test_tool_call_uses_injected_dispatcher():
             dispatcher,
             "dispatch",
             return_value=ToolResult(
-                "Title: Kernel\nURL: https://kernel.org\nSnippet: 6.12"
+                "Title: Kernel\nURL: https://kernel.org\nSnippet: 6.12",
+                sources=(Source(
+                    title="Kernel",
+                    url="https://kernel.org",
+                ),),
             ),
         ) as mock_dispatch,
     ):
@@ -74,6 +78,11 @@ def test_tool_call_uses_injected_dispatcher():
         {"query": "latest kernel"}
     )
     assert mock_chat.call_count == 2
+    tool_message = next(
+        message for message in orch.messages if message["role"] == "tool"
+    )
+    assert "https://kernel.org" not in tool_message["content"]
+    assert "[S1]" in tool_message["content"]
 
 
 def test_tool_callbacks_receive_status_and_result():
@@ -117,7 +126,11 @@ def test_tool_callbacks_receive_status_and_result():
             dispatcher,
             "dispatch",
             return_value=ToolResult(
-                "Title: Rich\nURL: https://example.com\nSnippet: Demo"
+                "Title: Rich\nURL: https://example.com\nSnippet: Demo",
+                sources=(Source(
+                    title="Rich",
+                    url="https://example.com",
+                ),),
             ),
         ),
     ):
@@ -127,5 +140,64 @@ def test_tool_callbacks_receive_status_and_result():
     assert results == [(
         "web_search",
         {"query": "terminal markdown"},
-        ToolResult("Title: Rich\nURL: https://example.com\nSnippet: Demo"),
+        ToolResult(
+            "Title: Rich\nURL: [S1]\nSnippet: Demo",
+            sources=(Source(
+                title="Rich",
+                url="https://example.com",
+                citation_id="S1",
+            ),),
+        ),
     )]
+
+
+def test_internal_source_urls_are_not_given_model_citation_markers():
+    """Test that internal source hosts cannot become clickable citations."""
+    dispatcher = create_tool_dispatcher()
+    orch = Orchestrator(model="llama3.1:8b", dispatcher=dispatcher)
+    callbacks: list[ToolResult] = []
+    orch.on_tool_result = lambda _name, _args, result: callbacks.append(result)
+
+    first_pass = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{
+                "function": {
+                    "name": "web_search",
+                    "arguments": {"query": "internal url"},
+                }
+            }],
+        },
+        "done": True,
+    }])
+    final_pass = iter([{
+        "message": {"role": "assistant", "content": "Done"},
+        "done": True,
+    }])
+
+    with (
+        patch(
+            "ollama_web_search.ollama_client.chat_stream",
+            side_effect=[first_pass, final_pass],
+        ),
+        patch.object(
+            dispatcher,
+            "dispatch",
+            return_value=ToolResult(
+                "Title: Internal\nURL: http://go/v1/page",
+                sources=(Source(
+                    title="Internal",
+                    url="http://go/v1/page",
+                ),),
+            ),
+        ),
+    ):
+        assert "".join(orch.run_turn("Search this")) == "Done"
+
+    tool_message = next(
+        message for message in orch.messages if message["role"] == "tool"
+    )
+    assert "http://go/v1/page" not in tool_message["content"]
+    assert "[S1]" not in tool_message["content"]
+    assert callbacks[0].sources == ()

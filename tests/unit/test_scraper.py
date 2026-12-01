@@ -30,6 +30,15 @@ def test_fetch_page_truncates_long_content(mock_web_url: str) -> None:
     assert "[Content truncated at 25 characters]" in result.text
 
 
+def test_fetch_page_records_final_url_after_redirect(
+    mock_web_url: str,
+) -> None:
+    """Test that source links use the final URL after HTTP redirects."""
+    result = fetch_page(f"{mock_web_url}/redirect")
+
+    assert result.sources[0].url == f"{mock_web_url}/article"
+
+
 def test_fetch_page_rejects_invalid_scheme_and_binary_content(
         mock_web_url: str) -> None:
     """Test that fetch_page rejects URLs with invalid schemes (like file://)"""

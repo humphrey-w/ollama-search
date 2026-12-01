@@ -2,13 +2,17 @@
 the tools."""
 import sys
 from collections.abc import Callable
+from dataclasses import replace
+import re
 from typing import Any, Iterator
 
 from ollama_web_search import ollama_client
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
-from ollama_web_search.models import ToolResult
+from ollama_web_search.models import Source, ToolResult, is_linkable_source_url
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
+
+_URL_PATTERN = re.compile(r"https?://[^\s<>\])]+", re.IGNORECASE)
 
 
 class ThinkingFilter:
@@ -134,11 +138,52 @@ class Orchestrator:
                 return f"[Fetching page: {args.get('url', '')}...]"
         return f"[Running {tool_name}...]"
 
+    @staticmethod
+    def _attach_source_markers(
+        result: ToolResult,
+        source_ids: dict[str, str],
+    ) -> ToolResult:
+        """Replace source URLs with turn-local markers before model input."""
+        replacements: list[tuple[str, str]] = []
+        sources: list[Source] = []
+        seen_urls: set[str] = set()
+
+        for source in result.sources:
+            url = source.url.strip()
+            if not is_linkable_source_url(url):
+                if url:
+                    replacements.append((url, "[unavailable source]"))
+                continue
+
+            citation_id = source_ids.get(url)
+            if citation_id is None:
+                citation_id = f"S{len(source_ids) + 1}"
+                source_ids[url] = citation_id
+            replacements.append((source.url, f"[{citation_id}]"))
+            if url not in seen_urls:
+                sources.append(replace(
+                    source,
+                    url=url,
+                    citation_id=citation_id,
+                ))
+                seen_urls.add(url)
+
+        text = result.text
+        for url, marker in sorted(
+            replacements,
+            key=lambda replacement: len(replacement[0]),
+            reverse=True,
+        ):
+            text = text.replace(url, marker)
+        text = _URL_PATTERN.sub("[unverified URL omitted]", text)
+        return ToolResult(text=text, sources=tuple(sources))
+
     def run_turn(self, user_prompt: str) -> Iterator[str]:
         """Run a single turn of interaction: send the user prompt to the model,
         handle tool invocations, and yield the model's response."""
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": user_prompt})
+        source_ids: dict[str, str] = {}
 
         active_schemas = (
             self.dispatcher.registry.schemas
@@ -221,16 +266,15 @@ class Orchestrator:
                         name,
                         args,
                     )
+                    tool_output = self._attach_source_markers(
+                        tool_output,
+                        source_ids,
+                    )
                     if self.on_tool_result:
                         self.on_tool_result(name, args, tool_output)
-                    tool_text = (
-                        tool_output.text
-                        if isinstance(tool_output, ToolResult)
-                        else tool_output
-                    )
                     self.messages.append({
                         "role": "tool",
-                        "content": tool_text
+                        "content": tool_output.text
                     })
 
                 iterations += 1

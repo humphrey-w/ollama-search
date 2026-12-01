@@ -99,12 +99,13 @@ def fetch_page(
 
     try:
         with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+            final_url = resp.geturl()
             content_type = resp.headers.get("Content-Type", "")
             supported_types = ("text/html", "text/plain", "application/xhtml")
             if not any(t in content_type for t in supported_types):
                 return ToolResult(
                     f"Fetch error: Unsupported content type '{content_type}' "
-                    f"at {url}."
+                    f"at {final_url}."
                 )
 
             raw_bytes = resp.read(_MAX_DOWNLOAD_BYTES)
@@ -135,8 +136,9 @@ def fetch_page(
             f"[Content truncated at {max_chars} characters]"
         )
 
-    title = page_title or url.strip()
+    final_url = final_url.strip()
+    title = page_title or final_url
     return ToolResult(
-        text=f"URL: {url}\n\n{cleaned}",
-        sources=(Source(title=title, url=url.strip(), snippet=cleaned[:300]),),
+        text=f"URL: {final_url}\n\n{cleaned}",
+        sources=(Source(title=title, url=final_url, snippet=cleaned[:300]),),
     )

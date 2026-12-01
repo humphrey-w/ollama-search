@@ -155,17 +155,70 @@ def test_repl_multiline_session_submits_with_escape_enter() -> None:
     assert ("Keys.Escape", "Keys.ControlM") in binding_keys
 
 
-def test_answer_urls_are_replaced_with_numbered_citations() -> None:
-    """Test that source URLs in answers become numbered Markdown links."""
-    sources = [
-        cli.Source(title="Python", url="https://python.org"),
-        cli.Source(title="Testing", url="https://pytest.org"),
-    ]
+def test_only_registered_source_markers_render_as_links() -> None:
+    """Test that generated URLs and unknown source markers cannot link."""
+    sources = {
+        "S1": cli.Source(
+            title="Python",
+            url="https://python.org",
+            citation_id="S1",
+        )
+    }
 
     # pylint: disable=protected-access
-    answer = cli._add_source_citations(
-        "See https://python.org and https://pytest.org.",
+    answer = cli._render_source_citations(
+        "See [S1]. Fake [site](https://fake.example) and [S99].",
         sources,
+        rich_output=True,
     )
 
-    assert answer == "See [1](https://python.org) and [2](https://pytest.org)."
+    assert answer == (
+        "See [1](https://python.org). Fake site and ."
+    )
+
+
+def test_plain_output_uses_only_source_catalog_urls() -> None:
+    """Test that plain output displays real source URLs inline."""
+    sources = {
+        "S1": cli.Source(
+            title="Python",
+            url="https://python.org",
+            citation_id="S1",
+        )
+    }
+
+    # pylint: disable=protected-access
+    answer = cli._render_source_citations(
+        "See [S1] or https://model-invented.example.",
+        sources,
+        rich_output=False,
+    )
+
+    assert answer == "See [1] https://python.org or ."
+
+
+def test_execute_turn_does_not_append_source_list(capsys) -> None:
+    """Test that tool sources render inline without a trailing list."""
+    orch = Orchestrator(model="llama3.1:8b")
+
+    def fake_run_turn(_prompt: str):
+        orch.on_tool_result(
+            "web_search",
+            {},
+            cli.ToolResult(
+                "Result",
+                sources=(cli.Source(
+                    title="Python",
+                    url="https://python.org",
+                    citation_id="S1",
+                ),),
+            ),
+        )
+        yield "Python [S1]."
+
+    with patch.object(orch, "run_turn", side_effect=fake_run_turn):
+        assert cli._execute_turn(orch, "search", plain=True)
+
+    output = capsys.readouterr().out
+    assert "Python [1] https://python.org." in output
+    assert "Sources:" not in output

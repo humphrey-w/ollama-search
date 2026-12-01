@@ -122,7 +122,7 @@ class _MockOllamaHandler(BaseHTTPRequestHandler):
                     "done": False,
                 },
                 {
-                    "message": {"role": "assistant", "content": "6.12."},
+                    "message": {"role": "assistant", "content": "6.12 [S1]."},
                     "done": True
                 },
             ]
@@ -153,7 +153,11 @@ class _MockOllamaHandler(BaseHTTPRequestHandler):
 class _MockWebPageHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # pylint: disable=invalid-name
         """Serve a simple HTML page or binary content for testing."""
-        if self.path == "/article":
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/article")
+            self.end_headers()
+        elif self.path == "/article":
             html = (
                 "<html><head><title>Test</title><style>body{color:red;}"
                 "</style></head><body><nav>Menu</nav><h1>Release Notes</h1>"
