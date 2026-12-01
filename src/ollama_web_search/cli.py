@@ -130,8 +130,13 @@ def _render_source_citations(
 ) -> str:
     """Render only validated source markers as clickable links."""
     citations: dict[str, str] = {}
+    previous_marker_end: int | None = None
 
     def preserve_citation(match: re.Match[str]) -> str:
+        nonlocal previous_marker_end
+        separator = " " if previous_marker_end == match.start() else ""
+        previous_marker_end = match.end()
+
         source_id = f"S{match.group(1)}"
         source = sources.get(source_id)
         if source is None or not is_linkable_source_url(source.url):
@@ -147,7 +152,7 @@ def _render_source_citations(
             if rich_output
             else f"[{label}] {source.url}"
         )
-        return placeholder
+        return f"{separator}{placeholder}"
 
     def remove_untrusted_url(match: re.Match[str]) -> str:
         url = match.group(0)

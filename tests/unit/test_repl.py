@@ -197,6 +197,47 @@ def test_plain_output_uses_only_source_catalog_urls() -> None:
     assert answer == "See [1] https://python.org or ."
 
 
+def test_adjacent_citations_are_rendered_separately() -> None:
+    """Keep adjacent source links visually distinct in both output modes."""
+    sources = {
+        "S1": cli.Source(
+            title="First",
+            url="https://first.example",
+            citation_id="S1",
+        ),
+        "S2": cli.Source(
+            title="Second",
+            url="https://second.example",
+            citation_id="S2",
+        ),
+        "S3": cli.Source(
+            title="Third",
+            url="https://third.example",
+            citation_id="S3",
+        ),
+    }
+
+    rich_answer = cli._render_source_citations(
+        "Claim.[S1][S2][S3]",
+        sources,
+        rich_output=True,
+    )
+    plain_answer = cli._render_source_citations(
+        "Claim.[S1][S2][S3]",
+        sources,
+        rich_output=False,
+    )
+
+    assert rich_answer == (
+        "Claim.[1](https://first.example) "
+        "[2](https://second.example) [3](https://third.example)"
+    )
+    assert plain_answer == (
+        "Claim.[1] https://first.example "
+        "[2] https://second.example [3] https://third.example"
+    )
+
+
 def test_execute_turn_does_not_append_source_list(capsys) -> None:
     """Test that tool sources render inline without a trailing list."""
     orch = Orchestrator(model="llama3.1:8b")
