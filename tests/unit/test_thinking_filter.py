@@ -27,7 +27,9 @@ def test_thinking_filter_preserves_non_think_angle_brackets() -> None:
     assert out == "2 < 3 and <thick>bold</thick> text"
 
 
-def test_orchestrator_hides_and_shows_thinking_tokens() -> None:
+def test_orchestrator_hides_and_shows_thinking_tokens(
+    evidence_check_response,
+) -> None:
     """Test that Orchestrator correctly hides or shows <think> blocks based on
     the show_thinking flag."""
     def _make_stream():
@@ -55,7 +57,10 @@ def test_orchestrator_hides_and_shows_thinking_tokens() -> None:
     # Default: thinking hidden
     orch_hidden = Orchestrator(model="qwen3:8b", show_thinking=False)
     with patch("ollama_web_search.ollama_client.chat_stream",
-               return_value=_make_stream()):
+               side_effect=[
+                   evidence_check_response(),
+                   _make_stream(),
+               ]):
         reply_hidden = "".join(orch_hidden.run_turn("Hi"))
 
     assert reply_hidden == "Clean answer."
@@ -64,7 +69,10 @@ def test_orchestrator_hides_and_shows_thinking_tokens() -> None:
     # With show_thinking=True: both channels rendered
     orch_shown = Orchestrator(model="qwen3:8b", show_thinking=True)
     with patch("ollama_web_search.ollama_client.chat_stream",
-               return_value=_make_stream()):
+               side_effect=[
+                   evidence_check_response(),
+                   _make_stream(),
+               ]):
         reply_shown = "".join(orch_shown.run_turn("Hi"))
 
     assert "Internal thought." in reply_shown

@@ -186,7 +186,7 @@ def _execute_turn(
         and "NO_COLOR" not in os.environ
     )
     rich_no_color = no_color or "NO_COLOR" in os.environ
-    sources: dict[str, Source] = {}
+    sources: dict[str, Source] = dict(orchestrator.source_catalog)
     status_live = None
 
     def collect_sources(output: ToolResult) -> None:

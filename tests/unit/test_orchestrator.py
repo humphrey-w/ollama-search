@@ -6,7 +6,7 @@ from ollama_web_search.tools import create_tool_dispatcher
 from ollama_web_search.models import Source, ToolResult
 
 
-def test_direct_reply_without_tool_call():
+def test_direct_reply_without_tool_call(evidence_check_response):
     """Test that the Orchestrator correctly handles a direct reply from the
     model without invoking any tools."""
     orch = Orchestrator(model="llama3.1:8b")
@@ -17,15 +17,15 @@ def test_direct_reply_without_tool_call():
 
     with patch(
         "ollama_web_search.ollama_client.chat_stream",
-        return_value=stream,
+        side_effect=[evidence_check_response(), stream],
     ) as mock_chat:
         result = "".join(orch.run_turn("What is 2 + 2?"))
 
     assert result == "4"
-    assert mock_chat.call_count == 1
+    assert mock_chat.call_count == 2
 
 
-def test_tool_call_uses_injected_dispatcher():
+def test_tool_call_uses_injected_dispatcher(evidence_check_response):
     """Test that the Orchestrator uses the provided ToolDispatcher for tool
     calls."""
     dispatcher = create_tool_dispatcher()
@@ -56,7 +56,7 @@ def test_tool_call_uses_injected_dispatcher():
     with (
         patch(
             "ollama_web_search.ollama_client.chat_stream",
-            side_effect=[pass1, pass2]
+            side_effect=[evidence_check_response(), pass1, pass2]
         ) as mock_chat,
         patch.object(
             dispatcher,
@@ -77,15 +77,15 @@ def test_tool_call_uses_injected_dispatcher():
         "web_search",
         {"query": "latest kernel"}
     )
-    assert mock_chat.call_count == 2
+    assert mock_chat.call_count == 3
     tool_message = next(
         message for message in orch.messages if message["role"] == "tool"
     )
-    assert "https://kernel.org" not in tool_message["content"]
+    assert "https://kernel.org [S1]" in tool_message["content"]
     assert "[S1]" in tool_message["content"]
 
 
-def test_tool_callbacks_receive_status_and_result():
+def test_tool_callbacks_receive_status_and_result(evidence_check_response):
     """Test that tool activity callbacks receive status and dispatch output."""
     statuses: list[str] = []
     results: list[tuple[str, dict, ToolResult]] = []
@@ -120,7 +120,7 @@ def test_tool_callbacks_receive_status_and_result():
     with (
         patch(
             "ollama_web_search.ollama_client.chat_stream",
-            side_effect=[pass1, pass2],
+            side_effect=[evidence_check_response(), pass1, pass2],
         ),
         patch.object(
             dispatcher,
@@ -141,7 +141,7 @@ def test_tool_callbacks_receive_status_and_result():
         "web_search",
         {"query": "terminal markdown"},
         ToolResult(
-            "Title: Rich\nURL: [S1]\nSnippet: Demo",
+            "Title: Rich\nURL: https://example.com [S1]\nSnippet: Demo",
             sources=(Source(
                 title="Rich",
                 url="https://example.com",
@@ -151,7 +151,9 @@ def test_tool_callbacks_receive_status_and_result():
     )]
 
 
-def test_internal_source_urls_are_not_given_model_citation_markers():
+def test_internal_source_urls_are_not_given_model_citation_markers(
+    evidence_check_response,
+):
     """Test that internal source hosts cannot become clickable citations."""
     dispatcher = create_tool_dispatcher()
     orch = Orchestrator(model="llama3.1:8b", dispatcher=dispatcher)
@@ -179,7 +181,11 @@ def test_internal_source_urls_are_not_given_model_citation_markers():
     with (
         patch(
             "ollama_web_search.ollama_client.chat_stream",
-            side_effect=[first_pass, final_pass],
+            side_effect=[
+                evidence_check_response(),
+                first_pass,
+                final_pass,
+            ],
         ),
         patch.object(
             dispatcher,
@@ -201,3 +207,91 @@ def test_internal_source_urls_are_not_given_model_citation_markers():
     assert "http://go/v1/page" not in tool_message["content"]
     assert "[S1]" not in tool_message["content"]
     assert callbacks[0].sources == ()
+
+
+def test_source_catalog_persists_across_turns_and_clears_on_reset():
+    """Keep earlier source markers renderable during evidence-backed
+    followups."""
+    orch = Orchestrator(model="llama3.1:8b")
+    source = Source(
+        title="Example",
+        url="https://example.com",
+        citation_id="S1",
+    )
+    orch.source_catalog[source.citation_id] = source
+
+    assert orch.source_catalog["S1"].url == "https://example.com"
+    orch.reset()
+    assert not orch.source_catalog
+
+
+def test_missing_followup_evidence_triggers_search_before_answer(
+    evidence_check_response,
+):
+    """Search automatically when earlier retrieved evidence is insufficient."""
+    dispatcher = create_tool_dispatcher()
+    orch = Orchestrator(model="llama3.1:8b", dispatcher=dispatcher)
+    orch.messages.append({
+        "role": "user",
+        "content": "When is the release?",
+    })
+    orch.messages.append({
+        "role": "tool",
+        "content": "Title: Release date\nSnippet: December 11, 2026",
+    })
+    search_result = ToolResult(
+        "Title: Campaign details\nURL: https://example.com/acts\n"
+        "Snippet: The release has six acts.",
+        sources=(Source(
+            title="Campaign details",
+            url="https://example.com/acts",
+        ),),
+    )
+    gate_stream = evidence_check_response(
+        search_required=True,
+        query="Path of Exile 2 1.0 campaign number of acts",
+    )
+    answer_stream = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "The release includes six acts [S1].",
+        },
+        "done": True,
+    }])
+
+    with (
+        patch(
+            "ollama_web_search.ollama_client.chat_stream",
+            side_effect=[gate_stream, answer_stream],
+        ) as mock_chat,
+        patch.object(
+            dispatcher,
+            "dispatch",
+            return_value=search_result,
+        ) as mock_dispatch,
+    ):
+        reply = "".join(
+            orch.run_turn("How many acts will the release have?")
+        )
+
+    assert reply == "The release includes six acts [S1]."
+    mock_dispatch.assert_called_once_with(
+        "web_search",
+        {"query": "Path of Exile 2 1.0 campaign number of acts"},
+    )
+    assert mock_chat.call_args_list[0].kwargs["response_format"] == {
+        "type": "object",
+        "properties": {
+            "search_required": {"type": "boolean"},
+            "query": {"type": "string"},
+        },
+        "required": ["search_required", "query"],
+    }
+    search_tool_message = [
+        message for message in orch.messages if message["role"] == "tool"
+    ][-1]
+    assert "[S1]" in search_tool_message["content"]
+    assert (
+        "https://example.com/acts [S1]"
+        in search_tool_message["content"]
+    )

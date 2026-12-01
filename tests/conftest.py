@@ -17,6 +17,7 @@ class _PromptSessionStub:
         self.prompts: list[object] = []
 
     def prompt(self, message: object) -> str:
+        """Return the next queued response for a prompt."""
         self.prompts.append(message)
         return next(self.inputs)
 
@@ -25,6 +26,25 @@ class _PromptSessionStub:
 def prompt_session_stub() -> Callable[[list[str]], _PromptSessionStub]:
     """Provide a factory for a queued prompt session test double."""
     return _PromptSessionStub
+
+
+@pytest.fixture
+def evidence_check_response():
+    """Create a mock Ollama response for the evidence sufficiency check."""
+    def create_response(
+        search_required: bool = False,
+        query: str = "",
+    ) -> Iterator[dict]:
+        content = json.dumps({
+            "search_required": search_required,
+            "query": query,
+        })
+        return iter([{
+            "message": {"role": "assistant", "content": content},
+            "done": True,
+        }])
+
+    return create_response
 
 
 class _MockSearXNGHandler(BaseHTTPRequestHandler):
@@ -91,6 +111,34 @@ class _MockOllamaHandler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         messages = payload.get("messages", [])
         _MockOllamaHandler.captured_histories.append(messages)
+
+        if "Decide whether the user's current request needs web search" in (
+            messages[0].get("content", "")
+        ):
+            request = messages[-1].get("content", "")
+            current_request = request.rsplit(
+                "Current user request:\n",
+                maxsplit=1,
+            )[-1].strip()
+            needs_search = current_request == "What is the latest kernel?"
+            chunks = [{
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps({
+                        "search_required": needs_search,
+                        "query": "latest Linux kernel version" if needs_search
+                        else "",
+                    }),
+                },
+                "done": True,
+            }]
+            body = "\n".join(json.dumps(c) for c in chunks).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         user_turns = [m["content"] for m in messages if m["role"] == "user"]
         has_tool_result = any(m["role"] == "tool" for m in messages)

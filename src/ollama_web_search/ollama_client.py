@@ -15,6 +15,7 @@ def chat_stream(
     messages: list[dict[str, Any]],
     model: str,
     tools: list[dict[str, Any]] | None = None,
+    response_format: str | dict[str, Any] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Send a streaming chat request to Ollama and yield parsed NDJSON
     chunks."""
@@ -26,6 +27,8 @@ def chat_stream(
     }
     if tools:
         payload["tools"] = tools
+    if response_format:
+        payload["format"] = response_format
 
     req = urllib.request.Request(
         url,

@@ -5,7 +5,9 @@ from ollama_web_search import cli
 from ollama_web_search.orchestrator import Orchestrator
 
 
-def test_orchestrator_retains_multi_turn_history_and_resets() -> None:
+def test_orchestrator_retains_multi_turn_history_and_resets(
+    evidence_check_response,
+) -> None:
     """Test that the Orchestrator retains multi-turn history and can reset."""
     orch = Orchestrator(model="llama3.1:8b")
 
@@ -20,7 +22,12 @@ def test_orchestrator_retains_multi_turn_history_and_resets() -> None:
 
     with patch(
         "ollama_web_search.ollama_client.chat_stream",
-        side_effect=[turn1, turn2],
+        side_effect=[
+            evidence_check_response(),
+            turn1,
+            evidence_check_response(),
+            turn2,
+        ],
     ):
         r1 = "".join(orch.run_turn("My name is Alice."))
         r2 = "".join(orch.run_turn("What is my name?"))
@@ -35,7 +42,9 @@ def test_orchestrator_retains_multi_turn_history_and_resets() -> None:
     assert len(orch.messages) == 1
 
 
-def test_orchestrator_rolls_back_on_interruption() -> None:
+def test_orchestrator_rolls_back_on_interruption(
+    evidence_check_response,
+) -> None:
     """Test that the Orchestrator rolls back the current turn on
     interruption."""
     orch = Orchestrator(model="llama3.1:8b")
@@ -66,7 +75,11 @@ def test_orchestrator_rolls_back_on_interruption() -> None:
 
     with (
         patch("ollama_web_search.ollama_client.chat_stream",
-              side_effect=[pass1, _aborting_stream()]),
+              side_effect=[
+                  evidence_check_response(),
+                  pass1,
+                  _aborting_stream(),
+              ]),
         patch.object(
             orch.dispatcher,
             "dispatch",
@@ -122,10 +135,8 @@ def test_cli_repl_handles_commands_and_exit(
 
 
 def test_repl_submits_multiline_prompt_as_one_turn(
-    capsys,
     prompt_session_stub,
 ) -> None:
-    # pylint: disable=unused-argument
     """Test that multiline editor input reaches the turn as one prompt."""
     pasted_prompt = "Summarize this:\n- First point\n- Second point"
     session = prompt_session_stub([pasted_prompt, "/exit"])
@@ -146,7 +157,8 @@ def test_repl_submits_multiline_prompt_as_one_turn(
 
 def test_repl_multiline_session_submits_with_escape_enter() -> None:
     """Test that the prompt editor has an explicit multiline submit binding."""
-    session = cli._create_repl_session()  # pylint: disable=protected-access
+    # pylint: disable=protected-access
+    session = cli._create_repl_session()
     binding_keys = [
         tuple(str(key) for key in binding.keys)
         for binding in session.app.key_bindings.bindings
@@ -216,7 +228,7 @@ def test_adjacent_citations_are_rendered_separately() -> None:
             citation_id="S3",
         ),
     }
-
+    # pylint: disable=protected-access
     rich_answer = cli._render_source_citations(
         "Claim.[S1][S2][S3]",
         sources,
@@ -258,6 +270,7 @@ def test_execute_turn_does_not_append_source_list(capsys) -> None:
         yield "Python [S1]."
 
     with patch.object(orch, "run_turn", side_effect=fake_run_turn):
+        # pylint: disable=protected-access
         assert cli._execute_turn(orch, "search", plain=True)
 
     output = capsys.readouterr().out

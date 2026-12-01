@@ -48,7 +48,10 @@ def test_fetch_page_rejects_invalid_scheme_and_binary_content(
     ).text
 
 
-def test_orchestrator_chains_search_then_fetch_page(mock_web_url: str) -> None:
+def test_orchestrator_chains_search_then_fetch_page(
+    mock_web_url: str,
+    evidence_check_response,
+) -> None:
     """Test that the Orchestrator can handle a tool call to web_search
     followed by a tool call to fetch_page, and that the final response is
     returned correctly."""
@@ -102,7 +105,12 @@ def test_orchestrator_chains_search_then_fetch_page(mock_web_url: str) -> None:
     with (
         patch(
             "ollama_web_search.ollama_client.chat_stream",
-            side_effect=[pass1_search, pass2_fetch, pass3_final],
+            side_effect=[
+                evidence_check_response(),
+                pass1_search,
+                pass2_fetch,
+                pass3_final,
+            ],
         ),
         patch.object(
             dispatcher,
