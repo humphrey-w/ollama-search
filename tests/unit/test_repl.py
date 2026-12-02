@@ -1,8 +1,21 @@
 """Unit tests for the REPL functionality of the Ollama Web Search CLI."""
+import io
 from unittest.mock import patch
+
+import pytest
+from prompt_toolkit.input.ansi_escape_sequences import ANSI_SEQUENCES
+from prompt_toolkit.input.vt100_parser import Vt100Parser
+from prompt_toolkit.keys import Keys
 
 from ollama_web_search import cli
 from ollama_web_search.orchestrator import Orchestrator
+
+
+class _InteractiveTerminal(io.StringIO):
+    """String buffer that behaves like an interactive terminal."""
+
+    def isatty(self) -> bool:
+        return True
 
 
 def test_orchestrator_retains_multi_turn_history_and_resets(
@@ -165,6 +178,59 @@ def test_repl_multiline_session_submits_with_escape_enter() -> None:
     ]
 
     assert ("Keys.Escape", "Keys.ControlM") in binding_keys
+
+
+def test_enhanced_keyboard_mode_parses_ctrl_enter_and_preserves_enter(
+) -> None:
+    """Decode Kitty Ctrl+Enter distinctly while leaving Enter unchanged."""
+    terminal = _InteractiveTerminal()
+    parsed_keys = []
+    # pylint: disable=protected-access
+    previous_mapping = ANSI_SEQUENCES.get(cli._KITTY_CTRL_ENTER_SEQUENCE)
+
+    with (
+        patch.object(cli.sys, "stdin", terminal),
+        patch.object(cli.sys, "stdout", terminal),
+        cli._enhanced_keyboard_mode() as enabled,
+    ):
+        assert enabled
+        parser = Vt100Parser(parsed_keys.append)
+        parser.feed(cli._KITTY_CTRL_ENTER_SEQUENCE + "\r")
+        parser.flush()
+
+    assert [key.key for key in parsed_keys] == [
+        Keys.Escape,
+        Keys.ControlM,
+        Keys.ControlM,
+    ]
+    assert terminal.getvalue() == (
+        cli._KITTY_KEYBOARD_ENABLE + cli._KITTY_KEYBOARD_RESTORE
+    )
+    assert (
+        ANSI_SEQUENCES.get(cli._KITTY_CTRL_ENTER_SEQUENCE) == previous_mapping
+    )
+
+
+def test_enhanced_keyboard_mode_restores_terminal_after_exception() -> None:
+    """Restore the terminal mode and parser mapping if the REPL raises."""
+    terminal = _InteractiveTerminal()
+    # pylint: disable=protected-access
+    previous_mapping = ANSI_SEQUENCES.get(cli._KITTY_CTRL_ENTER_SEQUENCE)
+
+    with (
+        patch.object(cli.sys, "stdin", terminal),
+        patch.object(cli.sys, "stdout", terminal),
+        pytest.raises(RuntimeError, match="prompt failed"),
+    ):
+        with cli._enhanced_keyboard_mode():
+            raise RuntimeError("prompt failed")
+
+    assert terminal.getvalue() == (
+        cli._KITTY_KEYBOARD_ENABLE + cli._KITTY_KEYBOARD_RESTORE
+    )
+    assert (
+        ANSI_SEQUENCES.get(cli._KITTY_CTRL_ENTER_SEQUENCE) == previous_mapping
+    )
 
 
 def test_only_registered_source_markers_render_as_links() -> None:

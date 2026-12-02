@@ -1,5 +1,7 @@
 """The entry point for the Ollama Search CLI."""
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import os
 import re
 import sys
@@ -7,8 +9,11 @@ from urllib.parse import quote
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.input.ansi_escape_sequences import ANSI_SEQUENCES
+from prompt_toolkit.input import vt100_parser
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
+from prompt_toolkit.keys import Keys
 from ollama_web_search.config import DEFAULT_MODEL
 from ollama_web_search.ollama_client import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
@@ -33,10 +38,14 @@ REPL_HELP = """Available commands:
   /search on|off Toggle web search
   /thinking on|off Toggle visibility of model <think> reasoning
   Enter          Insert a newline in the prompt
-  Esc, then Enter Submit the complete prompt
+  Ctrl+Enter     Submit (on terminals supporting enhanced keys)
+  Esc, then Enter Submit (fallback)
   /exit, /quit   Exit interactive chat (or press Ctrl+D)"""
 
 _REPL_INPUT_PROMPT = ANSI("\033[1;34m>>> \033[0m")
+_KITTY_CTRL_ENTER_SEQUENCE = "\033[13;5u"
+_KITTY_KEYBOARD_ENABLE = "\033[>1u"
+_KITTY_KEYBOARD_RESTORE = "\033[<u"
 _CITATION_PATTERN = re.compile(r"\[S(\d+)\]")
 _MARKDOWN_LINK_PATTERN = re.compile(
     r"!?\[([^\[\]]*)\]\(\s*(?:<[^>]*>|[^)]*)\)"
@@ -52,6 +61,41 @@ _OSC_ESCAPE_PATTERN = re.compile(
     re.DOTALL,
 )
 _CSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+@contextmanager
+def _enhanced_keyboard_mode() -> Iterator[bool]:
+    """Temporarily enable Kitty keyboard reporting for interactive
+    terminals."""
+    if (
+        sys.platform == "win32"
+        or not sys.stdin.isatty()
+        or not sys.stdout.isatty()
+    ):
+        yield False
+        return
+
+    previous_mapping = ANSI_SEQUENCES.get(_KITTY_CTRL_ENTER_SEQUENCE)
+    ANSI_SEQUENCES[_KITTY_CTRL_ENTER_SEQUENCE] = (
+        Keys.Escape,
+        Keys.ControlM,
+    )
+    # Vt100Parser caches recognized sequence prefixes globally.
+    getattr(vt100_parser, "_IS_PREFIX_OF_LONGER_MATCH_CACHE").clear()
+    try:
+        try:
+            sys.stdout.write(_KITTY_KEYBOARD_ENABLE)
+            sys.stdout.flush()
+            yield True
+        finally:
+            sys.stdout.write(_KITTY_KEYBOARD_RESTORE)
+            sys.stdout.flush()
+    finally:
+        if previous_mapping is None:
+            ANSI_SEQUENCES.pop(_KITTY_CTRL_ENTER_SEQUENCE, None)
+        else:
+            ANSI_SEQUENCES[_KITTY_CTRL_ENTER_SEQUENCE] = previous_mapping
+        getattr(vt100_parser, "_IS_PREFIX_OF_LONGER_MATCH_CACHE").clear()
 
 
 def _create_repl_session() -> PromptSession[str]:
@@ -337,36 +381,37 @@ def run_repl(
     print(
         f"\033[1mOllama Chat\033[0m (model: {orchestrator.model},"
         f"search: {search_status}) "
-        "— Enter for new line, Esc then Enter to send; "
+        "— Enter for new line, Ctrl+Enter or Esc then Enter to send; "
         "type /help for commands, /exit to quit.\n"
     )
-    session = _create_repl_session()
+    with _enhanced_keyboard_mode():
+        session = _create_repl_session()
 
-    while True:
-        try:
-            user_input = session.prompt(_REPL_INPUT_PROMPT).strip()
-        except EOFError:
-            print()
-            return 0
-        except KeyboardInterrupt:
-            print("\n\033[90m(Use /exit or Ctrl+D to quit)\033[0m")
-            continue
-
-        if not user_input:
-            continue
-
-        if user_input.startswith("/"):
-            if not _handle_slash_command(user_input, orchestrator):
+        while True:
+            try:
+                user_input = session.prompt(_REPL_INPUT_PROMPT).strip()
+            except EOFError:
+                print()
                 return 0
-            continue
+            except KeyboardInterrupt:
+                print("\n\033[90m(Use /exit or Ctrl+D to quit)\033[0m")
+                continue
 
-        _execute_turn(
-            orchestrator,
-            user_input,
-            plain=plain,
-            no_color=no_color,
-        )
-        print()
+            if not user_input:
+                continue
+
+            if user_input.startswith("/"):
+                if not _handle_slash_command(user_input, orchestrator):
+                    return 0
+                continue
+
+            _execute_turn(
+                orchestrator,
+                user_input,
+                plain=plain,
+                no_color=no_color,
+            )
+            print()
 
 
 def main(argv: list[str] | None = None) -> int:
