@@ -10,8 +10,9 @@ from typing import Any, Iterator
 from ollama_web_search import ollama_client
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
-from ollama_web_search.models import Source, ToolResult, is_linkable_source_url
+from ollama_web_search.models import Source, ToolResult
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
+from ollama_web_search.urls import is_linkable_source_url
 
 _URL_PATTERN = re.compile(r"https?://[^\s<>\])]+", re.IGNORECASE)
 _EVIDENCE_DECISION_SCHEMA = {

@@ -12,11 +12,8 @@ from prompt_toolkit.key_binding.key_processor import KeyPressEvent
 from ollama_web_search.config import DEFAULT_MODEL
 from ollama_web_search.ollama_client import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
-from ollama_web_search.models import (
-    Source,
-    ToolResult,
-    is_linkable_source_url,
-)
+from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.urls import is_linkable_source_url
 
 try:
     from rich.console import Console
