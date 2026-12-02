@@ -211,6 +211,39 @@ def test_enhanced_keyboard_mode_parses_ctrl_enter_and_preserves_enter(
     )
 
 
+def test_enhanced_keyboard_mode_parses_ctrl_c_and_ctrl_d() -> None:
+    """Keep interrupt and EOF keys functional in enhanced keyboard mode."""
+    terminal = _InteractiveTerminal()
+    parsed_keys = []
+    # pylint: disable=protected-access
+    sequences = (
+        cli._KITTY_CTRL_C_SEQUENCE,
+        cli._KITTY_CTRL_D_SEQUENCE,
+    )
+    previous_mappings = {
+        sequence: ANSI_SEQUENCES.get(sequence)
+        for sequence in sequences
+    }
+
+    with (
+        patch.object(cli.sys, "stdin", terminal),
+        patch.object(cli.sys, "stdout", terminal),
+        cli._enhanced_keyboard_mode(),
+    ):
+        parser = Vt100Parser(parsed_keys.append)
+        parser.feed("".join(sequences))
+        parser.flush()
+
+    assert [key.key for key in parsed_keys] == [
+        Keys.ControlC,
+        Keys.ControlD,
+    ]
+    assert all(
+        ANSI_SEQUENCES.get(sequence) == previous_mapping
+        for sequence, previous_mapping in previous_mappings.items()
+    )
+
+
 def test_enhanced_keyboard_mode_restores_terminal_after_exception() -> None:
     """Restore the terminal mode and parser mapping if the REPL raises."""
     terminal = _InteractiveTerminal()

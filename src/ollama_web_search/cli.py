@@ -44,8 +44,15 @@ REPL_HELP = """Available commands:
 
 _REPL_INPUT_PROMPT = ANSI("\033[1;34m>>> \033[0m")
 _KITTY_CTRL_ENTER_SEQUENCE = "\033[13;5u"
+_KITTY_CTRL_C_SEQUENCE = "\033[99;5u"
+_KITTY_CTRL_D_SEQUENCE = "\033[100;5u"
 _KITTY_KEYBOARD_ENABLE = "\033[>1u"
 _KITTY_KEYBOARD_RESTORE = "\033[<u"
+_KITTY_KEY_SEQUENCES = {
+    _KITTY_CTRL_ENTER_SEQUENCE: (Keys.Escape, Keys.ControlM),
+    _KITTY_CTRL_C_SEQUENCE: Keys.ControlC,
+    _KITTY_CTRL_D_SEQUENCE: Keys.ControlD,
+}
 _CITATION_PATTERN = re.compile(r"\[S(\d+)\]")
 _MARKDOWN_LINK_PATTERN = re.compile(
     r"!?\[([^\[\]]*)\]\(\s*(?:<[^>]*>|[^)]*)\)"
@@ -75,11 +82,11 @@ def _enhanced_keyboard_mode() -> Iterator[bool]:
         yield False
         return
 
-    previous_mapping = ANSI_SEQUENCES.get(_KITTY_CTRL_ENTER_SEQUENCE)
-    ANSI_SEQUENCES[_KITTY_CTRL_ENTER_SEQUENCE] = (
-        Keys.Escape,
-        Keys.ControlM,
-    )
+    previous_mappings = {
+        sequence: ANSI_SEQUENCES.get(sequence)
+        for sequence in _KITTY_KEY_SEQUENCES
+    }
+    ANSI_SEQUENCES.update(_KITTY_KEY_SEQUENCES)
     # Vt100Parser caches recognized sequence prefixes globally.
     getattr(vt100_parser, "_IS_PREFIX_OF_LONGER_MATCH_CACHE").clear()
     try:
@@ -91,10 +98,11 @@ def _enhanced_keyboard_mode() -> Iterator[bool]:
             sys.stdout.write(_KITTY_KEYBOARD_RESTORE)
             sys.stdout.flush()
     finally:
-        if previous_mapping is None:
-            ANSI_SEQUENCES.pop(_KITTY_CTRL_ENTER_SEQUENCE, None)
-        else:
-            ANSI_SEQUENCES[_KITTY_CTRL_ENTER_SEQUENCE] = previous_mapping
+        for sequence, previous_mapping in previous_mappings.items():
+            if previous_mapping is None:
+                ANSI_SEQUENCES.pop(sequence, None)
+            else:
+                ANSI_SEQUENCES[sequence] = previous_mapping
         getattr(vt100_parser, "_IS_PREFIX_OF_LONGER_MATCH_CACHE").clear()
 
 
