@@ -207,7 +207,9 @@ class _MockWebPageHandler(BaseHTTPRequestHandler):
             self.end_headers()
         elif self.path == "/article":
             html = (
-                "<html><head><title>Test</title><style>body{color:red;}"
+                "<html><head><title>Test</title>"
+                "<meta property='og:site_name' content='Test Publisher'>"
+                "<style>body{color:red;}"
                 "</style></head><body><nav>Menu</nav><h1>Release Notes</h1>"
                 "<p>Linux 6.12 introduces sched_ext support.</p>"
                 "<script>console.log('ignore me');</script></body></html>"

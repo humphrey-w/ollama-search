@@ -21,6 +21,7 @@ def test_fetch_page_extracts_clean_text_and_strips_scripts(
     assert len(result.sources) == 1
     assert result.sources[0].url == f"{mock_web_url}/article"
     assert result.sources[0].title == "Test"
+    assert result.sources[0].site_name == "Test Publisher"
 
 
 def test_fetch_page_truncates_long_content(mock_web_url: str) -> None:

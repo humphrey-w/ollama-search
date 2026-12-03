@@ -54,6 +54,10 @@ _KITTY_KEY_SEQUENCES = {
     _KITTY_CTRL_D_SEQUENCE: Keys.ControlD,
 }
 _MAX_CITATION_TITLE_LENGTH = 80
+_MULTI_LABEL_TLDS = {
+    "co.uk", "com.au", "co.nz", "co.jp", "com.br", "co.in",
+    "com.cn", "com.sg", "co.za",
+}
 _CITATION_PATTERN = re.compile(r"\[S(\d+)\]")
 _MARKDOWN_LINK_PATTERN = re.compile(
     r"!?\[([^\[\]]*)\]\(\s*(?:<[^>]*>|[^)]*)\)"
@@ -172,6 +176,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _source_site_label(source: Source) -> str:
+    """Return a short publisher label, falling back to the URL hostname."""
+    if source.site_name:
+        label = "".join(
+            character if character.isprintable() else " "
+            for character in source.site_name
+        )
+        label = " ".join(label.split())
+        if label:
+            if len(label) > _MAX_CITATION_TITLE_LENGTH:
+                return (
+                    label[:_MAX_CITATION_TITLE_LENGTH - 3].rstrip() + "..."
+                )
+            return label
+
+    host = urlsplit(source.url).hostname
+    if not host:
+        return "Source"
+
+    host = host.lower().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    labels = host.split(".")
+    suffix = ".".join(labels[-2:])
+    if len(labels) >= 3 and suffix in _MULTI_LABEL_TLDS:
+        domain_label = labels[-3]
+    elif len(labels) >= 2:
+        domain_label = labels[-2]
+    else:
+        domain_label = labels[0]
+    if domain_label.isalpha() and len(domain_label) <= 3:
+        return domain_label.upper()
+    return domain_label.replace("-", " ").title()
+
+
 def _render_source_citations(
     answer: str,
     sources: dict[str, Source],
@@ -192,15 +231,7 @@ def _render_source_citations(
         if source is None or not is_linkable_source_url(source.url):
             return ""
         placeholder = f"\x00CITATION{len(citations)}\x00"
-        label = "".join(
-            character if character.isprintable() else " "
-            for character in source.title
-        )
-        label = " ".join(label.split())
-        if not label:
-            label = urlsplit(source.url).hostname or source_id[1:]
-        if len(label) > _MAX_CITATION_TITLE_LENGTH:
-            label = label[:_MAX_CITATION_TITLE_LENGTH - 3].rstrip() + "..."
+        label = _source_site_label(source)
         markdown_label = re.sub(
             r"([\\`*_{}\[\]])",
             r"\\\1",
@@ -211,7 +242,7 @@ def _render_source_citations(
             safe=":/?&=#%+;,@!$'*-._~",
         )
         citations[placeholder] = (
-            f"[{markdown_label}]({safe_url})"
+            f"[🌐 {markdown_label}]({safe_url})"
             if rich_output
             else f"[{label}] {source.url}"
         )

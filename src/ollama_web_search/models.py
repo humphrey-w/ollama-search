@@ -9,6 +9,7 @@ class Source:
     url: str
     snippet: str = ""
     citation_id: str | None = None
+    site_name: str | None = None
 
 
 @dataclass(frozen=True)
