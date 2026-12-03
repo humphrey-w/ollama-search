@@ -5,7 +5,7 @@ from contextlib import contextmanager
 import os
 import re
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
@@ -53,6 +53,7 @@ _KITTY_KEY_SEQUENCES = {
     _KITTY_CTRL_C_SEQUENCE: Keys.ControlC,
     _KITTY_CTRL_D_SEQUENCE: Keys.ControlD,
 }
+_MAX_CITATION_TITLE_LENGTH = 80
 _CITATION_PATTERN = re.compile(r"\[S(\d+)\]")
 _MARKDOWN_LINK_PATTERN = re.compile(
     r"!?\[([^\[\]]*)\]\(\s*(?:<[^>]*>|[^)]*)\)"
@@ -191,13 +192,26 @@ def _render_source_citations(
         if source is None or not is_linkable_source_url(source.url):
             return ""
         placeholder = f"\x00CITATION{len(citations)}\x00"
-        label = source_id[1:]
+        label = "".join(
+            character if character.isprintable() else " "
+            for character in source.title
+        )
+        label = " ".join(label.split())
+        if not label:
+            label = urlsplit(source.url).hostname or source_id[1:]
+        if len(label) > _MAX_CITATION_TITLE_LENGTH:
+            label = label[:_MAX_CITATION_TITLE_LENGTH - 3].rstrip() + "..."
+        markdown_label = re.sub(
+            r"([\\`*_{}\[\]])",
+            r"\\\1",
+            label,
+        )
         safe_url = quote(
             source.url,
             safe=":/?&=#%+;,@!$'*-._~",
         )
         citations[placeholder] = (
-            f"[{label}]({safe_url})"
+            f"[{markdown_label}]({safe_url})"
             if rich_output
             else f"[{label}] {source.url}"
         )

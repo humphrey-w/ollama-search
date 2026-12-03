@@ -284,7 +284,7 @@ def test_only_registered_source_markers_render_as_links() -> None:
     )
 
     assert answer == (
-        "See [1](https://python.org). Fake site and ."
+        "See [Python](https://python.org). Fake site and ."
     )
 
 
@@ -305,7 +305,7 @@ def test_plain_output_uses_only_source_catalog_urls() -> None:
         rich_output=False,
     )
 
-    assert answer == "See [1] https://python.org or ."
+    assert answer == "See [Python] https://python.org or ."
 
 
 def test_adjacent_citations_are_rendered_separately() -> None:
@@ -340,13 +340,58 @@ def test_adjacent_citations_are_rendered_separately() -> None:
     )
 
     assert rich_answer == (
-        "Claim.[1](https://first.example) "
-        "[2](https://second.example) [3](https://third.example)"
+        "Claim.[First](https://first.example) "
+        "[Second](https://second.example) [Third](https://third.example)"
     )
     assert plain_answer == (
-        "Claim.[1] https://first.example "
-        "[2] https://second.example [3] https://third.example"
+        "Claim.[First] https://first.example "
+        "[Second] https://second.example [Third] https://third.example"
     )
+
+
+def test_source_citation_labels_are_sanitized_and_have_fallbacks() -> None:
+    """Keep source titles safe and readable in both output modes."""
+    long_title = "A" * 100
+    sources = {
+        "S1": cli.Source(
+            title=" [Guide] *Update* ",
+            url="https://docs.example/guide",
+            citation_id="S1",
+        ),
+        "S2": cli.Source(
+            title=" \n\t ",
+            url="https://news.example/article",
+            citation_id="S2",
+        ),
+        "S3": cli.Source(
+            title=long_title,
+            url="https://long.example/article",
+            citation_id="S3",
+        ),
+    }
+
+    # pylint: disable=protected-access
+    rich_answer = cli._render_source_citations(
+        "[S1] [S2] [S3]",
+        sources,
+        rich_output=True,
+    )
+    plain_answer = cli._render_source_citations(
+        "[S1] [S2] [S3]",
+        sources,
+        rich_output=False,
+    )
+
+    assert rich_answer.startswith(
+        r"[\[Guide\] \*Update\*](https://docs.example/guide)"
+        " [news.example](https://news.example/article)"
+    )
+    assert f"[{'A' * 77}...](https://long.example/article)" in rich_answer
+    assert plain_answer.startswith(
+        "[[Guide] *Update*] https://docs.example/guide "
+        "[news.example] https://news.example/article"
+    )
+    assert f"[{'A' * 77}...] https://long.example/article" in plain_answer
 
 
 def test_execute_turn_does_not_append_source_list(capsys) -> None:
@@ -373,5 +418,5 @@ def test_execute_turn_does_not_append_source_list(capsys) -> None:
         assert cli._execute_turn(orch, "search", plain=True)
 
     output = capsys.readouterr().out
-    assert "Python [1] https://python.org." in output
+    assert "Python [Python] https://python.org." in output
     assert "Sources:" not in output
