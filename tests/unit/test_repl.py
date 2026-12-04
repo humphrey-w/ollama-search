@@ -444,3 +444,43 @@ def test_execute_turn_does_not_append_source_list(capsys) -> None:
     output = capsys.readouterr().out
     assert "Python [Python] https://python.org." in output
     assert "Sources:" not in output
+
+
+def test_execute_turn_uses_updated_site_metadata_from_current_tool_results(
+    capsys,
+) -> None:
+    """Render the resolved higher-priority publisher name in this turn."""
+    orch = Orchestrator(model="llama3.1:8b")
+    page_source = cli.Source(
+        title="Article",
+        url="https://example.com/article",
+        citation_id="S1",
+        site_name="Example",
+        site_name_source="open_graph",
+    )
+    orch.source_catalog["S1"] = page_source
+
+    def fake_run_turn(_prompt: str):
+        provider_source = cli.Source(
+            title="Article",
+            url=page_source.url,
+            citation_id="S1",
+            site_name="Example Publisher",
+            site_name_source="search_provider",
+        )
+        orch.source_catalog["S1"] = provider_source
+        assert orch.on_tool_result is not None
+        orch.on_tool_result(
+            "web_search",
+            {},
+            cli.ToolResult("Search result", sources=(provider_source,)),
+        )
+        yield "An answer [S1]."
+
+    with patch.object(orch, "run_turn", side_effect=fake_run_turn):
+        # pylint: disable=protected-access
+        assert cli._execute_turn(orch, "Search", plain=True)
+
+    assert "An answer [Example Publisher] https://example.com/article." in (
+        capsys.readouterr().out
+    )

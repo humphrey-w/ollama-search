@@ -7,6 +7,7 @@ import urllib.request
 from ollama_web_search.config import (MAX_SEARCH_RESULTS, REQUEST_TIMEOUT,
                                       SEARXNG_BASE_URL)
 from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.source_names import normalize_site_name
 
 TOOL_SCHEMA = {
     "type": "function",
@@ -61,9 +62,18 @@ def search(
         title = item.get("title", "Untitled")
         link = item.get("url", "")
         snippet = item.get("content", "").strip()
+        site_name = normalize_site_name(item.get("site_name"))
         formatted.append(f"Title: {title}\nURL: {link}\nSnippet: {snippet}")
         if link:
-            sources.append(Source(title=title, url=link, snippet=snippet))
+            sources.append(Source(
+                title=title,
+                url=link,
+                snippet=snippet,
+                site_name=site_name,
+                site_name_source=(
+                    "search_provider" if site_name is not None else None
+                ),
+            ))
 
     return ToolResult(
         text="\n\n".join(formatted),

@@ -18,6 +18,7 @@ from ollama_web_search.config import DEFAULT_MODEL
 from ollama_web_search.ollama_client import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.source_names import normalize_site_name
 from ollama_web_search.urls import is_linkable_source_url
 
 try:
@@ -178,18 +179,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _source_site_label(source: Source) -> str:
     """Return a short publisher label, falling back to the URL hostname."""
-    if source.site_name:
-        label = "".join(
-            character if character.isprintable() else " "
-            for character in source.site_name
-        )
-        label = " ".join(label.split())
-        if label:
-            if len(label) > _MAX_CITATION_TITLE_LENGTH:
-                return (
-                    label[:_MAX_CITATION_TITLE_LENGTH - 3].rstrip() + "..."
-                )
-            return label
+    label = normalize_site_name(source.site_name)
+    if label:
+        if len(label) > _MAX_CITATION_TITLE_LENGTH:
+            return label[:_MAX_CITATION_TITLE_LENGTH - 3].rstrip() + "..."
+        return label
 
     host = urlsplit(source.url).hostname
     if not host:
@@ -289,7 +283,10 @@ def _execute_turn(
                 source.citation_id
                 and is_linkable_source_url(source.url)
             ):
-                sources.setdefault(source.citation_id, source)
+                sources[source.citation_id] = orchestrator.source_catalog.get(
+                    source.citation_id,
+                    source,
+                )
 
     if use_rich:
         console = Console(no_color=rich_no_color)

@@ -1,9 +1,11 @@
 """Unit tests for the Orchestrator class."""
 from unittest.mock import patch
 
+import pytest
+
 from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.tools import create_tool_dispatcher
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models import SiteNameSource, Source, ToolResult
 
 
 def test_direct_reply_without_tool_call(evidence_check_response):
@@ -223,6 +225,66 @@ def test_source_catalog_persists_across_turns_and_clears_on_reset():
     assert orch.source_catalog["S1"].url == "https://example.com"
     orch.reset()
     assert not orch.source_catalog
+
+
+@pytest.mark.parametrize(
+    ("existing_source", "candidate_source", "expected_name",
+     "expected_source"),
+    [
+        ("search_provider", "open_graph", "Provider name", "search_provider"),
+        ("open_graph", "search_provider", "Provider name", "search_provider"),
+        ("open_graph", None, "Page name", "open_graph"),
+    ],
+)
+def test_source_catalog_prefers_higher_priority_site_name_metadata(
+    existing_source: SiteNameSource,
+    candidate_source: SiteNameSource | None,
+    expected_name: str,
+    expected_source: str,
+) -> None:
+    """Retain the best site-name signal as tools return a URL repeatedly."""
+    url = "https://example.com/article"
+    source_id = "S1"
+    existing_name = (
+        "Provider name"
+        if existing_source == "search_provider"
+        else "Page name"
+    )
+    candidate_name = (
+        "Provider name"
+        if candidate_source == "search_provider"
+        else "Page name"
+        if candidate_source is not None
+        else None
+    )
+    existing = Source(
+        title="Search result",
+        url=url,
+        citation_id=source_id,
+        site_name=f" {existing_name} ",
+        site_name_source=existing_source,
+    )
+    candidate = Source(
+        title="Fetched page",
+        url=url,
+        site_name=candidate_name,
+        site_name_source=candidate_source,
+    )
+    orch = Orchestrator(model="llama3.1:8b")
+    # pylint: disable=protected-access
+    orch._source_ids[url] = source_id
+    orch.source_catalog[source_id] = existing
+
+    with patch.object(
+        orch.dispatcher,
+        "dispatch",
+        return_value=ToolResult("Page contents", sources=(candidate,)),
+    ):
+        orch._dispatch_tool("fetch_page", {"url": url})
+
+    resolved = orch.source_catalog[source_id]
+    assert resolved.site_name == expected_name
+    assert resolved.site_name_source == expected_source
 
 
 def test_missing_followup_evidence_triggers_search_before_answer(

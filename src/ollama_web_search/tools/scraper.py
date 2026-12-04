@@ -7,6 +7,7 @@ import urllib.request
 
 from ollama_web_search.config import MAX_PAGE_CHARS, REQUEST_TIMEOUT
 from ollama_web_search.models import SiteNameSource, Source, ToolResult
+from ollama_web_search.source_names import normalize_site_name
 
 TOOL_SCHEMA = {
     "type": "function",
@@ -95,8 +96,8 @@ class _TextExtractor(HTMLParser):
         self,
     ) -> tuple[str, SiteNameSource] | None:
         """Return the normalized site name and its HTML metadata source."""
-        site_name = re.sub(r"\s+", " ", self._site_name).strip()
-        if not site_name or self._site_name_source is None:
+        site_name = normalize_site_name(self._site_name)
+        if site_name is None or self._site_name_source is None:
             return None
         return site_name, self._site_name_source
 

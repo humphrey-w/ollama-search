@@ -11,6 +11,7 @@ from ollama_web_search import ollama_client
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
 from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.source_names import prefer_site_name
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
 from ollama_web_search.urls import is_linkable_source_url
 
@@ -233,11 +234,21 @@ class Orchestrator:
 
         result = self.dispatcher.dispatch(tool_name, arguments)
         result = self._attach_source_markers(result, self._source_ids)
-        self.source_catalog.update({
-            source.citation_id: source
-            for source in result.sources
-            if source.citation_id is not None
-        })
+        for source in result.sources:
+            if source.citation_id is None:
+                continue
+            existing = self.source_catalog.get(source.citation_id)
+            if existing is not None:
+                site_name, site_name_source = prefer_site_name(
+                    existing,
+                    source,
+                )
+                source = replace(
+                    source,
+                    site_name=site_name,
+                    site_name_source=site_name_source,
+                )
+            self.source_catalog[source.citation_id] = source
         if self.on_tool_result:
             self.on_tool_result(tool_name, arguments, result)
         return result
