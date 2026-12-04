@@ -4,7 +4,7 @@ from unittest.mock import patch
 from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.tools import create_tool_dispatcher
 from ollama_web_search.models import Source, ToolResult
-from ollama_web_search.tools.scraper import fetch_page
+from ollama_web_search.tools.scraper import _TextExtractor, fetch_page
 
 
 def test_fetch_page_extracts_clean_text_and_strips_scripts(
@@ -22,6 +22,28 @@ def test_fetch_page_extracts_clean_text_and_strips_scripts(
     assert result.sources[0].url == f"{mock_web_url}/article"
     assert result.sources[0].title == "Test"
     assert result.sources[0].site_name == "Test Publisher"
+    assert result.sources[0].site_name_source == "open_graph"
+
+
+def test_text_extractor_tracks_application_name_metadata_source() -> None:
+    """Distinguish application-name metadata from Open Graph metadata."""
+    parser = _TextExtractor()
+    parser.feed(
+        '<meta name="application-name" content=" Example App ">'
+    )
+
+    assert parser.get_site_name_metadata() == (
+        "Example App",
+        "application_name",
+    )
+
+
+def test_text_extractor_returns_no_site_name_metadata_when_missing() -> None:
+    """Missing site-name metadata has no value or provenance."""
+    parser = _TextExtractor()
+    parser.feed("<html><head><title>Article</title></head></html>")
+
+    assert parser.get_site_name_metadata() is None
 
 
 def test_fetch_page_truncates_long_content(mock_web_url: str) -> None:

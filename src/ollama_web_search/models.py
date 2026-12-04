@@ -1,5 +1,13 @@
 """Shared data models used across CLI, orchestration, and tools."""
 from dataclasses import dataclass
+from typing import Literal
+
+
+SiteNameSource = Literal[
+    "search_provider",
+    "open_graph",
+    "application_name",
+]
 
 
 @dataclass(frozen=True)
@@ -10,6 +18,7 @@ class Source:
     snippet: str = ""
     citation_id: str | None = None
     site_name: str | None = None
+    site_name_source: SiteNameSource | None = None
 
 
 @dataclass(frozen=True)

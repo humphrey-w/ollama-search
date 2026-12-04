@@ -6,7 +6,7 @@ import urllib.parse
 import urllib.request
 
 from ollama_web_search.config import MAX_PAGE_CHARS, REQUEST_TIMEOUT
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models import SiteNameSource, Source, ToolResult
 
 TOOL_SCHEMA = {
     "type": "function",
@@ -45,16 +45,23 @@ class _TextExtractor(HTMLParser):
         self._title_parts: list[str] = []
         self._in_title = False
         self._site_name = ""
+        self._site_name_source: SiteNameSource | None = None
 
     def handle_starttag(self, tag: str,
                         attrs: list[tuple[str, str | None]]) -> None:
         if tag.lower() == "meta":
             metadata = dict(attrs)
-            if (
-                (metadata.get("property") or "").lower() == "og:site_name"
-                or (metadata.get("name") or "").lower() == "application-name"
-            ):
-                self._site_name = metadata.get("content") or self._site_name
+            property_name = (metadata.get("property") or "").lower()
+            meta_name = (metadata.get("name") or "").lower()
+            source: SiteNameSource | None = None
+            if property_name == "og:site_name":
+                source = "open_graph"
+            elif meta_name == "application-name":
+                source = "application_name"
+            content = metadata.get("content")
+            if source is not None and content:
+                self._site_name = content
+                self._site_name_source = source
         if tag.lower() == "title":
             self._in_title = True
         if tag.lower() in _IGNORED_TAGS:
@@ -84,9 +91,14 @@ class _TextExtractor(HTMLParser):
         """Return the normalized HTML document title."""
         return re.sub(r"\s+", " ", " ".join(self._title_parts)).strip()
 
-    def get_site_name(self) -> str:
-        """Return the normalized publisher/site name from HTML metadata."""
-        return re.sub(r"\s+", " ", self._site_name).strip()
+    def get_site_name_metadata(
+        self,
+    ) -> tuple[str, SiteNameSource] | None:
+        """Return the normalized site name and its HTML metadata source."""
+        site_name = re.sub(r"\s+", " ", self._site_name).strip()
+        if not site_name or self._site_name_source is None:
+            return None
+        return site_name, self._site_name_source
 
 
 def fetch_page(
@@ -131,7 +143,7 @@ def fetch_page(
         return ToolResult(f"Fetch error: Timed out fetching {url}.")
 
     page_title = ""
-    site_name = ""
+    site_name_metadata: tuple[str, SiteNameSource] | None = None
     if "text/plain" in content_type:
         cleaned = html_text.strip()
     else:
@@ -139,7 +151,7 @@ def fetch_page(
         parser.feed(html_text)
         cleaned = parser.get_text()
         page_title = parser.get_title()
-        site_name = parser.get_site_name()
+        site_name_metadata = parser.get_site_name_metadata()
 
     if not cleaned:
         return ToolResult(f"No readable text extracted from {url}.")
@@ -152,12 +164,18 @@ def fetch_page(
 
     final_url = final_url.strip()
     title = page_title or final_url
+    site_name, site_name_source = (
+        site_name_metadata
+        if site_name_metadata is not None
+        else (None, None)
+    )
     return ToolResult(
         text=f"URL: {final_url}\n\n{cleaned}",
         sources=(Source(
             title=title,
             url=final_url,
             snippet=cleaned[:300],
-            site_name=site_name or None,
+            site_name=site_name,
+            site_name_source=site_name_source,
         ),),
     )

@@ -28,6 +28,8 @@ def test_search_formats_results_and_sources():
     assert len(output.sources) == 1
     assert output.sources[0].title == "Python 3.13 Release"
     assert output.sources[0].url == "https://python.org"
+    assert output.sources[0].site_name is None
+    assert output.sources[0].site_name_source is None
 
 
 def test_search_handles_empty_results():
@@ -38,4 +40,4 @@ def test_search_handles_empty_results():
         output = searxng.search("nonexistent query")
 
     assert output.text == "No search results found."
-    assert output.sources == ()
+    assert not output.sources
