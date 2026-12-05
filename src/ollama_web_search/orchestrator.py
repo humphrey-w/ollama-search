@@ -10,9 +10,15 @@ from typing import Any, Iterator
 from ollama_web_search import ollama_client
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
+from ollama_web_search.referenced_files import (
+    LOCAL_FILE_CONTEXT_MARKER,
+    ReferencedFiles,
+    read_referenced_files,
+)
 from ollama_web_search.models import Source, ToolResult
 from ollama_web_search.source_names import prefer_site_name
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
+from ollama_web_search.tools import local_files as local_file_tools
 from ollama_web_search.urls import is_linkable_source_url
 
 _URL_PATTERN = re.compile(r"https?://[^\s<>\])]+", re.IGNORECASE)
@@ -145,6 +151,7 @@ class Orchestrator:
         self.on_tool_result = on_tool_result
         self._source_ids: dict[str, str] = {}
         self.source_catalog: dict[str, Source] = {}
+        self._active_referenced_files: ReferencedFiles | None = None
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT}
         ]
@@ -171,7 +178,9 @@ class Orchestrator:
     def _search_query_if_needed(self, user_prompt: str) -> str | None:
         """Check evidence coverage before asking the model for an answer."""
         conversation = [
-            f"{message['role']}: {message.get('content', '')}"
+            f"{message['role']}: "
+            f"{message.get('content', '')
+               .split(LOCAL_FILE_CONTEXT_MARKER, 1)[0]}"
             for message in self.messages[:-1]
             if message.get("role") in {"user", "assistant"}
             and message.get("content")
@@ -231,6 +240,16 @@ class Orchestrator:
             self.on_tool_status(status)
         else:
             print(f"\033[90m{status}\033[0m", file=sys.stderr)
+
+        if tool_name in local_file_tools.TOOL_NAMES:
+            result = local_file_tools.dispatch(
+                self._active_referenced_files,
+                tool_name,
+                arguments,
+            )
+            if self.on_tool_result:
+                self.on_tool_result(tool_name, arguments, result)
+            return result
 
         result = self.dispatcher.dispatch(tool_name, arguments)
         result = self._attach_source_markers(result, self._source_ids)
@@ -308,17 +327,28 @@ class Orchestrator:
         """Run a single turn of interaction: send the user prompt to the model,
         handle tool invocations, and yield the model's response."""
         checkpoint = len(self.messages)
-        self.messages.append({"role": "user", "content": user_prompt})
+        referenced_files = read_referenced_files(user_prompt)
+        user_message = {"role": "user", "content": user_prompt}
+        self.messages.append(user_message)
 
-        active_schemas = (
+        base_schemas = (
             self.dispatcher.registry.schemas
             if self.enable_search and self.dispatcher
-            else None
+            else []
         )
+        active_schemas = base_schemas + (
+            local_file_tools.TOOL_SCHEMAS
+            if (
+                referenced_files is not None
+                and referenced_files.has_large_files
+            )
+            else []
+        )
+        self._active_referenced_files = referenced_files
 
         try:
             iterations = 0
-            if active_schemas and self.dispatcher:
+            if self.enable_search and self.dispatcher:
                 search_query = self._search_query_if_needed(user_prompt)
                 if search_query:
                     search_arguments = {"query": search_query}
@@ -342,16 +372,39 @@ class Orchestrator:
                     })
                     iterations += 1
 
-            while True:
-                tools_for_pass = (
-                    active_schemas
-                    if (
-                        active_schemas
-                        and self.dispatcher
-                        and iterations < MAX_TOOL_ITERATIONS
+            if referenced_files is not None:
+                user_message["content"] += referenced_files.context
+                status = "[Reading referenced local files...]"
+                if self.on_tool_status:
+                    self.on_tool_status(status)
+                else:
+                    print(f"\033[90m{status}\033[0m", file=sys.stderr)
+
+                result_text = (
+                    "File read error:\n" + "\n".join(referenced_files.errors)
+                    if referenced_files.errors
+                    else (
+                        "Small referenced files are included in context; "
+                        "large files are available for bounded retrieval."
                     )
-                    else None
                 )
+                if self.on_tool_result:
+                    self.on_tool_result(
+                        "read_file",
+                        {"paths": referenced_files.paths},
+                        ToolResult(result_text),
+                    )
+                elif referenced_files.errors:
+                    print(result_text, file=sys.stderr)
+
+            while True:
+                tools_for_pass = None
+                if (
+                    self.dispatcher
+                    and active_schemas
+                    and iterations < MAX_TOOL_ITERATIONS
+                ):
+                    tools_for_pass = active_schemas
 
                 full_reply: list[str] = []
                 tool_calls: list[dict[str, Any]] = []
@@ -419,3 +472,5 @@ class Orchestrator:
         except BaseException:
             del self.messages[checkpoint:]
             raise
+        finally:
+            self._active_referenced_files = None

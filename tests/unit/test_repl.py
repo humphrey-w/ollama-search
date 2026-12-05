@@ -484,3 +484,28 @@ def test_execute_turn_uses_updated_site_metadata_from_current_tool_results(
     assert "An answer [Example Publisher] https://example.com/article." in (
         capsys.readouterr().out
     )
+
+
+def test_execute_turn_reports_referenced_file_read_errors(
+    tmp_path,
+    capsys,
+) -> None:
+    """Make local-file failures visible instead of only telling the model."""
+    missing_file = tmp_path / "missing.txt"
+    orch = Orchestrator(model="llama3.1:8b", enable_search=False)
+    answer = iter([{
+        "message": {"role": "assistant", "content": "The file was missing."},
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        return_value=answer,
+    ):
+        assert cli._execute_turn(  # pylint: disable=protected-access
+            orch,
+            f"Summarize @{missing_file}",
+            plain=True,
+        )
+
+    assert "File read error:" in capsys.readouterr().err

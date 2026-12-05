@@ -38,6 +38,8 @@ REPL_HELP = """Available commands:
   /history       Show message count in current session
   /search on|off Toggle web search
   /thinking on|off Toggle visibility of model <think> reasoning
+  @path          Include a local text file in the prompt context
+  @"path with spaces" Quote paths containing spaces
   Enter          Insert a newline in the prompt
   Ctrl+Enter     Submit (on terminals supporting enhanced keys)
   Esc, then Enter Submit (fallback)
@@ -314,7 +316,17 @@ def _execute_turn(
                 status_live.stop()
                 status_live = None
             collect_sources(output)
-            if "error" not in output.text.lower():
+            if name == "read_file" and output.text.startswith(
+                "File read error:"
+            ):
+                status_console.print(Text(output.text, style="yellow"))
+            elif name in {
+                "inspect_referenced_file",
+                "search_referenced_file",
+                "read_referenced_file_range",
+            } and output.text.startswith(("File retrieval error:", "Error:")):
+                status_console.print(Text(output.text, style="yellow"))
+            elif "error" not in output.text.lower():
                 status_console.print(
                     Text(f"✓ {name.replace('_', ' ').title()} complete",
                          style="dim")
@@ -331,8 +343,18 @@ def _execute_turn(
             _args: dict,
             output: ToolResult,
         ) -> None:
-            del name
             collect_sources(output)
+            if (
+                name == "read_file"
+                and output.text.startswith("File read error:")
+            ):
+                print(output.text, file=sys.stderr)
+            elif name in {
+                "inspect_referenced_file",
+                "search_referenced_file",
+                "read_referenced_file_range",
+            } and output.text.startswith(("File retrieval error:", "Error:")):
+                print(output.text, file=sys.stderr)
 
     orchestrator.on_tool_status = on_status
     orchestrator.on_tool_result = on_result

@@ -27,6 +27,166 @@ def test_direct_reply_without_tool_call(evidence_check_response):
     assert mock_chat.call_count == 2
 
 
+def test_run_turn_includes_explicit_local_file_in_model_context(
+    tmp_path,
+) -> None:
+    """Include a referenced file's contents without requiring model tool
+    use."""
+    file_path = tmp_path / "context.txt"
+    file_path.write_text("A private local fact.", encoding="utf-8")
+    orch = Orchestrator(model="llama3.1:8b", enable_search=False)
+    answer = iter([{
+        "message": {"role": "assistant", "content": "The file says so."},
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        return_value=answer,
+    ) as mock_chat:
+        result = "".join(orch.run_turn(f"Summarize @{file_path}"))
+
+    assert result == "The file says so."
+    user_message = next(
+        message
+        for message in mock_chat.call_args.kwargs["messages"]
+        if message["role"] == "user"
+    )
+    assert str(file_path) in user_message["content"]
+    assert "A private local fact." in user_message["content"]
+
+
+def test_large_referenced_file_is_retrieved_by_model_tool_calls(
+    tmp_path,
+) -> None:
+    """Offer bounded local retrieval without embedding large file contents."""
+    file_path = tmp_path / "large.txt"
+    file_path.write_text(
+        "unrelated line\n" * 1000 + "the important marker\n",
+        encoding="utf-8",
+    )
+    orch = Orchestrator(model="llama3.1:8b", enable_search=False)
+    search_call = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{
+                "function": {
+                    "name": "search_referenced_file",
+                    "arguments": {
+                        "file_id": "F1",
+                        "query": "important marker",
+                    },
+                }
+            }],
+        },
+        "done": True,
+    }])
+    final_answer = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "The file contains the important marker.",
+        },
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        side_effect=[search_call, final_answer],
+    ) as mock_chat:
+        result = "".join(
+            orch.run_turn(f"Summarize @{file_path}")
+        )
+
+    assert result == "The file contains the important marker."
+    first_request = mock_chat.call_args_list[0].kwargs
+    available_tools = {
+        tool["function"]["name"] for tool in first_request["tools"]
+    }
+    assert "search_referenced_file" in available_tools
+    assert "web_search" not in available_tools
+    first_user_message = next(
+        message
+        for message in first_request["messages"]
+        if message["role"] == "user"
+    )
+    assert "unrelated line\n" * 1000 not in first_user_message["content"]
+    assert "Large text file F1" in first_user_message["content"]
+
+    tool_message = next(
+        message
+        for message in mock_chat.call_args_list[1].kwargs["messages"]
+        if message["role"] == "tool"
+    )
+    assert tool_message["role"] == "tool"
+    assert "important marker" in tool_message["content"]
+
+
+def test_run_turn_reports_local_file_read_errors(tmp_path) -> None:
+    """Notify the CLI when an explicitly referenced file cannot be read."""
+    missing_file = tmp_path / "missing.txt"
+    results: list[tuple[str, ToolResult]] = []
+    orch = Orchestrator(
+        model="llama3.1:8b",
+        enable_search=False,
+        on_tool_result=lambda name, _args, output: results.append(
+            (name, output)
+        ),
+    )
+    answer = iter([{
+        "message": {"role": "assistant", "content": "I couldn't read it."},
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        return_value=answer,
+    ):
+        list(orch.run_turn(f"Summarize @{missing_file}"))
+
+    assert results[0][0] == "read_file"
+    assert "File read error:" in results[0][1].text
+    assert "file does not exist" in results[0][1].text
+
+
+def test_local_file_contents_are_excluded_from_evidence_check_history(
+    tmp_path,
+    evidence_check_response,
+) -> None:
+    """Keep attached local contents out of automatic web-search decisions."""
+    file_path = tmp_path / "private.txt"
+    file_path.write_text("confidential-value-123", encoding="utf-8")
+    orch = Orchestrator(model="llama3.1:8b")
+    answer_streams = [
+        iter([{
+            "message": {"role": "assistant", "content": "Noted."},
+            "done": True,
+        }]),
+        iter([{
+            "message": {"role": "assistant", "content": "Understood."},
+            "done": True,
+        }]),
+    ]
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        side_effect=[
+            evidence_check_response(search_required=False),
+            *answer_streams[:1],
+            evidence_check_response(search_required=False),
+            *answer_streams[1:],
+        ],
+    ) as mock_chat:
+        list(orch.run_turn(f"Summarize @{file_path}"))
+        list(orch.run_turn("What was the main point?"))
+
+    first_evidence_request = mock_chat.call_args_list[0].kwargs["messages"][1]
+    next_evidence_request = mock_chat.call_args_list[2].kwargs["messages"][1]
+    assert "confidential-value-123" not in first_evidence_request["content"]
+    assert "confidential-value-123" not in next_evidence_request["content"]
+    assert "private.txt" in next_evidence_request["content"]
+
+
 def test_tool_call_uses_injected_dispatcher(evidence_check_response):
     """Test that the Orchestrator uses the provided ToolDispatcher for tool
     calls."""

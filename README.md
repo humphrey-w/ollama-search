@@ -62,3 +62,29 @@ Choose a model or disable Rich formatting with:
 ask --model qwen3:4b "Explain this topic"
 ask --plain "Explain this topic"
 ```
+
+## Referencing local files
+
+Include a text file in the model's context by prefixing its path with `@`:
+
+```text
+Summarize @README.md
+Compare @src/ollama_web_search/cli.py and @src/ollama_web_search/orchestrator.py
+Summarize @"/home/me/notes with spaces.txt"
+```
+
+Paths may be relative to the current working directory or absolute, and may
+refer to files outside the project. Quote paths containing spaces. Only
+explicitly referenced files are available; directories are not traversed.
+Reads are read-only and limited to five distinct files per prompt. UTF-8 text
+files up to 32 MiB are supported; binary files and invalid UTF-8 are rejected.
+
+Small files are included directly in context. Larger files are represented by
+a short preview; the model can inspect their outline, search for literal text,
+and read bounded line ranges. Retrieved excerpts are limited to 12 KiB per
+tool result and 48 KiB per prompt turn.
+
+Referenced contents and retrieved excerpts are sent to the configured Ollama
+endpoint. The default endpoint is local; review file references before using
+a remote endpoint, and only include files whose contents you intend to send
+there.
