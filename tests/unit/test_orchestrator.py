@@ -3,9 +3,49 @@ from unittest.mock import patch
 
 import pytest
 
-from ollama_web_search.orchestrator import Orchestrator
+from ollama_web_search.orchestrator import (
+    Orchestrator,
+    _normalize_text_tool_calls,
+)
 from ollama_web_search.tools import create_tool_dispatcher
 from ollama_web_search.models import SiteNameSource, Source, ToolResult
+
+
+def test_normalize_text_tool_calls() -> None:
+    """Convert textual tool-call markup into internal tool calls."""
+    text = (
+        "Checking now.\n"
+        "<tool_call>"
+        '{"name":"search_referenced_file",'
+        '"arguments":"{\\"file_id\\":\\"F2\\",'
+        '\\"query\\":\\"VK_DRIVER_FILES\\"}"}'
+        "</tool_call>"
+    )
+
+    normalized, calls, errors = _normalize_text_tool_calls(text)
+
+    assert normalized == "Checking now."
+    assert not errors
+    assert calls == [{
+        "function": {
+            "name": "search_referenced_file",
+            "arguments": {
+                "file_id": "F2",
+                "query": "VK_DRIVER_FILES",
+            },
+        }
+    }]
+
+
+def test_normalize_text_tool_calls_reports_malformed_payload() -> None:
+    """Replace malformed textual tool-call markup with a visible error."""
+    normalized, calls, errors = _normalize_text_tool_calls(
+        "Before<tool_call>{not json}</tool_call>"
+    )
+
+    assert normalized == "Before\n[Unable to parse textual tool call.]"
+    assert not calls
+    assert errors == ["{not json}"]
 
 
 def test_direct_reply_without_tool_call(evidence_check_response):
@@ -120,6 +160,49 @@ def test_large_referenced_file_is_retrieved_by_model_tool_calls(
     )
     assert tool_message["role"] == "tool"
     assert "important marker" in tool_message["content"]
+
+
+def test_text_tool_call_is_executed_without_displaying_markup(
+    tmp_path,
+) -> None:
+    """Parse textual tool-call blocks and dispatch their arguments."""
+    file_path = tmp_path / "large.txt"
+    file_path.write_text("unrelated\n" * 1000 + "VK_DRIVER_FILES\n")
+    orch = Orchestrator(model="llama3.1:8b", enable_search=False)
+    tool_pass = iter([{
+        "message": {
+            "role": "assistant",
+            "content": (
+                "<tool_call>"
+                '{"name":"search_referenced_file",'
+                '"arguments":{"file_id":"F1","query":"VK_DRIVER_FILES"}}'
+                "</tool_call>"
+            ),
+        },
+        "done": True,
+    }])
+    final_pass = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "The file references VK_DRIVER_FILES.",
+        },
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        side_effect=[tool_pass, final_pass],
+    ) as mock_chat:
+        result = "".join(orch.run_turn(f"Search @{file_path}"))
+
+    assert result == "The file references VK_DRIVER_FILES."
+    tool_message = next(
+        message
+        for message in orch.messages
+        if message["role"] == "tool"
+    )
+    assert "VK_DRIVER_FILES" in tool_message["content"]
+    assert mock_chat.call_count == 2
 
 
 def test_run_turn_reports_local_file_read_errors(tmp_path) -> None:
