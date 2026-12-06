@@ -407,6 +407,7 @@ class Orchestrator:
                     tools_for_pass = active_schemas
 
                 full_reply: list[str] = []
+                thinking_reply: list[str] = []
                 tool_calls: list[dict[str, Any]] = []
                 think_filter = (
                     ThinkingFilter() if not self.show_thinking else None
@@ -423,7 +424,9 @@ class Orchestrator:
                     # (e.g., qwen3 / deepseek-r1)
                     if thinking := msg.get("thinking"):
                         if self.show_thinking:
-                            yield f"\033[90m{thinking}\033[0m"
+                            thinking_reply.append(
+                                f"\033[90m{thinking}\033[0m"
+                            )
 
                     if content := msg.get("content"):
                         visible = (
@@ -432,7 +435,6 @@ class Orchestrator:
                         )
                         if visible:
                             full_reply.append(visible)
-                            yield visible
 
                     if calls := msg.get("tool_calls"):
                         tool_calls.extend(calls)
@@ -440,7 +442,12 @@ class Orchestrator:
                 if think_filter:
                     if tail := think_filter.flush():
                         full_reply.append(tail)
-                        yield tail
+
+                if not tool_calls:
+                    if thinking_reply:
+                        yield "".join(thinking_reply)
+                    if full_reply:
+                        yield "".join(full_reply)
 
                 assistant_msg: dict[str, Any] = {
                     "role": "assistant",

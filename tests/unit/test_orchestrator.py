@@ -69,7 +69,7 @@ def test_large_referenced_file_is_retrieved_by_model_tool_calls(
     search_call = iter([{
         "message": {
             "role": "assistant",
-            "content": "",
+            "content": "I am checking the file before answering.",
             "tool_calls": [{
                 "function": {
                     "name": "search_referenced_file",
