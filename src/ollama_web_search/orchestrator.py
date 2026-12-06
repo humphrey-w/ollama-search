@@ -49,6 +49,17 @@ _TEXT_TOOL_CALL_PATTERN = re.compile(
     r"<tool_call>\s*(.*?)\s*</tool_call>",
     re.DOTALL | re.IGNORECASE,
 )
+_EXPLICIT_WEB_REQUEST_PATTERN = re.compile(
+    r"""(?ix)
+    \b(?:search(?:\s+(?:the\s+)?)?(?:web|internet|online)|
+    (?:look|search)\s+up|browse\s+(?:the\s+)?(?:web|internet|online)|
+    find\s+(?:this\s+)?(?:online|on\s+the\s+(?:web|internet))|
+    (?:check|compare)\s+.*\b(?:online|web|internet)\b|
+    (?:latest|current)\s+(?:[a-z][a-z0-9_-]*\s+){0,3}
+    (?:documentation|information|details|version|release)|
+    official\s+(?:documentation|source|website))
+    """
+)
 
 
 def _normalize_text_tool_calls(
@@ -234,6 +245,11 @@ class Orchestrator:
                 return f"[Fetching page: {args.get('url', '')}...]"
         return f"[Running {tool_name}...]"
 
+    @staticmethod
+    def _has_explicit_web_request(user_prompt: str) -> bool:
+        """Whether the user explicitly asks for web or current external info."""
+        return bool(_EXPLICIT_WEB_REQUEST_PATTERN.search(user_prompt))
+
     def _search_query_if_needed(self, user_prompt: str) -> str | None:
         """Check evidence coverage before asking the model for an answer."""
         conversation = [
@@ -407,7 +423,15 @@ class Orchestrator:
 
         try:
             iterations = 0
-            if self.enable_search and self.dispatcher:
+            should_check_web_search = (
+                self.enable_search
+                and self.dispatcher
+                and (
+                    referenced_files is None
+                    or self._has_explicit_web_request(user_prompt)
+                )
+            )
+            if should_check_web_search:
                 search_query = self._search_query_if_needed(user_prompt)
                 if search_query:
                     search_arguments = {"query": search_query}

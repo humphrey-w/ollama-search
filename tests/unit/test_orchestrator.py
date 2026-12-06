@@ -254,7 +254,6 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
     with patch(
         "ollama_web_search.ollama_client.chat_stream",
         side_effect=[
-            evidence_check_response(search_required=False),
             *answer_streams[:1],
             evidence_check_response(search_required=False),
             *answer_streams[1:],
@@ -263,11 +262,80 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
         list(orch.run_turn(f"Summarize @{file_path}"))
         list(orch.run_turn("What was the main point?"))
 
-    first_evidence_request = mock_chat.call_args_list[0].kwargs["messages"][1]
-    next_evidence_request = mock_chat.call_args_list[2].kwargs["messages"][1]
-    assert "confidential-value-123" not in first_evidence_request["content"]
+    first_answer_request = mock_chat.call_args_list[0].kwargs
+    next_evidence_request = mock_chat.call_args_list[1].kwargs["messages"][1]
+    assert "private.txt" not in first_answer_request["messages"][0]["content"]
+    assert "response_format" not in first_answer_request
+    assert "confidential-value-123" in \
+        first_answer_request["messages"][1]["content"]
     assert "confidential-value-123" not in next_evidence_request["content"]
     assert "private.txt" in next_evidence_request["content"]
+
+
+def test_local_file_prompt_skips_automatic_web_search(
+    tmp_path,
+) -> None:
+    """Do not run evidence search for an ordinary explicit local-file turn."""
+    file_path = tmp_path / "patch.txt"
+    file_path.write_text("unrelated\n" * 1000)
+    orch = Orchestrator(model="llama3.1:8b")
+    answer = iter([{
+        "message": {"role": "assistant", "content": "Local answer"},
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        return_value=answer,
+    ) as mock_chat:
+        result = "".join(orch.run_turn(
+            f"Does @{file_path} affect system Mesa?"
+        ))
+
+    assert result == "Local answer"
+    assert mock_chat.call_count == 1
+
+
+def test_explicit_web_request_with_local_file_runs_web_search(
+    tmp_path,
+    evidence_check_response,
+) -> None:
+    """Allow web search when the local-file prompt explicitly requests it."""
+    file_path = tmp_path / "patch.txt"
+    file_path.write_text("patch details", encoding="utf-8")
+    orch = Orchestrator(model="llama3.1:8b")
+    final_answer = iter([{
+        "message": {"role": "assistant", "content": "Combined answer"},
+        "done": True,
+    }])
+
+    with (
+        patch(
+            "ollama_web_search.ollama_client.chat_stream",
+            side_effect=[
+                evidence_check_response(
+                    search_required=True,
+                    query="Mesa patch installation",
+                ),
+                final_answer,
+            ],
+        ) as mock_chat,
+        patch.object(
+            orch.dispatcher,
+            "dispatch",
+            return_value=ToolResult("web evidence"),
+        ) as mock_dispatch,
+    ):
+        result = "".join(orch.run_turn(
+            f"Search the web for Mesa and compare it with @{file_path}"
+        ))
+
+    assert result == "Combined answer"
+    mock_dispatch.assert_called_once_with(
+        "web_search",
+        {"query": "Mesa patch installation"},
+    )
+    assert mock_chat.call_count == 2
 
 
 def test_tool_call_uses_injected_dispatcher(evidence_check_response):
