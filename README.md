@@ -76,8 +76,11 @@ Summarize @"/home/me/notes with spaces.txt"
 Paths may be relative to the current working directory or absolute, and may
 refer to files outside the project. Quote paths containing spaces. Only
 explicitly referenced files are available; directories are not traversed.
-Reads are read-only and limited to five distinct files per prompt. UTF-8 text
-files up to 32 MiB are supported; binary files and invalid UTF-8 are rejected.
+Previously referenced files remain available for follow-up questions until the
+conversation is reset, and are re-read for each turn. The current prompt's
+references take priority, with a maximum of five distinct files available per
+turn. UTF-8 text files up to 32 MiB are supported; binary files and invalid
+UTF-8 are rejected.
 
 Small files are included directly in context. Larger files are represented by
 a short preview; the model can inspect their outline, search for literal text,

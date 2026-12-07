@@ -234,8 +234,11 @@ class ReferencedFiles:
         return ToolResult(text)
 
 
-def read_referenced_files(prompt: str) -> ReferencedFiles | None:
-    """Resolve explicit references and inline only small text files."""
+def read_referenced_files(
+    prompt: str,
+    previous_paths: tuple[str, ...] = (),
+) -> ReferencedFiles | None:
+    """Resolve current and conversation-authorized paths for this turn."""
     references: list[str] = []
     seen_references: set[str] = set()
     for match in _FILE_REFERENCE_PATTERN.finditer(prompt):
@@ -243,6 +246,11 @@ def read_referenced_files(prompt: str) -> ReferencedFiles | None:
         if match.group(3) is not None:
             path = path.rstrip(".,;:!?)]}")
         if path and path not in seen_references:
+            references.append(path)
+            seen_references.add(path)
+
+    for path in previous_paths:
+        if path not in seen_references:
             references.append(path)
             seen_references.add(path)
 
@@ -316,10 +324,12 @@ def read_referenced_files(prompt: str) -> ReferencedFiles | None:
             ])
     if any(file.direct_contents is None for file in files):
         sections.append(
-            "For large files, use inspect_referenced_file for an outline, "
-            "search_referenced_file for literal matches, and "
-            "read_referenced_file_range for specific 1-based line ranges. "
-            "These tools only accept the F-n IDs listed above."
+            "For questions about these large files, retrieve the needed facts "
+            "instead of guessing from previews, file size, or earlier "
+            "assistant answers. Use inspect_referenced_file for an outline "
+            "and exact line count, search_referenced_file for literal "
+            "matches, and read_referenced_file_range for specific 1-based "
+            "line ranges. These tools only accept the F-n IDs listed above."
         )
 
     return ReferencedFiles(

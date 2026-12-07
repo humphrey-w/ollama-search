@@ -222,6 +222,7 @@ class Orchestrator:
         self._source_ids: dict[str, str] = {}
         self.source_catalog: dict[str, Source] = {}
         self._active_referenced_files: ReferencedFiles | None = None
+        self._conversation_file_paths: tuple[str, ...] = ()
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT}
         ]
@@ -231,6 +232,7 @@ class Orchestrator:
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         self._source_ids.clear()
         self.source_catalog.clear()
+        self._conversation_file_paths = ()
 
     @property
     def turn_count(self) -> int:
@@ -247,7 +249,8 @@ class Orchestrator:
 
     @staticmethod
     def _has_explicit_web_request(user_prompt: str) -> bool:
-        """Whether the user explicitly asks for web or current external info."""
+        """Whether the user explicitly asks for web or current external
+        info."""
         return bool(_EXPLICIT_WEB_REQUEST_PATTERN.search(user_prompt))
 
     def _search_query_if_needed(self, user_prompt: str) -> str | None:
@@ -402,7 +405,15 @@ class Orchestrator:
         """Run a single turn of interaction: send the user prompt to the model,
         handle tool invocations, and yield the model's response."""
         checkpoint = len(self.messages)
-        referenced_files = read_referenced_files(user_prompt)
+        referenced_files = read_referenced_files(
+            user_prompt,
+            previous_paths=self._conversation_file_paths,
+        )
+        if referenced_files is not None:
+            self._conversation_file_paths = tuple(
+                str(file.path)
+                for file in referenced_files.files.values()
+            )
         user_message = {"role": "user", "content": user_prompt}
         self.messages.append(user_message)
 

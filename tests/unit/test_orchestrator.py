@@ -260,7 +260,7 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
         ],
     ) as mock_chat:
         list(orch.run_turn(f"Summarize @{file_path}"))
-        list(orch.run_turn("What was the main point?"))
+        list(orch.run_turn("Search the web: what was the main point?"))
 
     first_answer_request = mock_chat.call_args_list[0].kwargs
     next_evidence_request = mock_chat.call_args_list[1].kwargs["messages"][1]
@@ -294,6 +294,64 @@ def test_local_file_prompt_skips_automatic_web_search(
 
     assert result == "Local answer"
     assert mock_chat.call_count == 1
+
+
+def test_local_file_followup_can_reinspect_previously_referenced_file(
+    tmp_path,
+) -> None:
+    """Keep earlier explicit file access available for accurate follow-ups."""
+    file_path = tmp_path / "large.patch"
+    file_path.write_text(("patch line " * 10 + "\n") * 250, encoding="utf-8")
+    orch = Orchestrator(model="llama3.1:8b")
+    initial_answer = iter([{
+        "message": {"role": "assistant", "content": "The patch changes Mesa."},
+        "done": True,
+    }])
+    inspect_call = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{
+                "function": {
+                    "name": "inspect_referenced_file",
+                    "arguments": {"file_id": "F1"},
+                }
+            }],
+        },
+        "done": True,
+    }])
+    followup_answer = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "The file has 250 lines.",
+        },
+        "done": True,
+    }])
+
+    with patch(
+        "ollama_web_search.ollama_client.chat_stream",
+        side_effect=[initial_answer, inspect_call, followup_answer],
+    ) as mock_chat:
+        first_answer = "".join(
+            orch.run_turn(f"What does @{file_path} do?")
+        )
+        followup = "".join(
+            orch.run_turn("How many lines does the file have?")
+        )
+
+    assert first_answer == "The patch changes Mesa."
+    assert followup == "The file has 250 lines."
+    followup_request = mock_chat.call_args_list[1].kwargs
+    available_tools = {
+        tool["function"]["name"] for tool in followup_request["tools"]
+    }
+    assert "inspect_referenced_file" in available_tools
+    inspect_result = next(
+        message["content"]
+        for message in orch.messages
+        if message["role"] == "tool"
+    )
+    assert "lines: 250" in inspect_result
 
 
 def test_explicit_web_request_with_local_file_runs_web_search(
@@ -532,10 +590,13 @@ def test_source_catalog_persists_across_turns_and_clears_on_reset():
         citation_id="S1",
     )
     orch.source_catalog[source.citation_id] = source
+    # pylint: disable=protected-access
+    orch._conversation_file_paths = ("/tmp/referenced.txt",)
 
     assert orch.source_catalog["S1"].url == "https://example.com"
     orch.reset()
     assert not orch.source_catalog
+    assert not orch._conversation_file_paths
 
 
 @pytest.mark.parametrize(
