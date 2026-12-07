@@ -29,5 +29,9 @@ SYSTEM_PROMPT = (
     "found in those files or send their contents to web search. For large "
     "referenced files, use the local-file inspection, search, and line-range "
     "tools to retrieve only relevant excerpts. Access only the file IDs "
-    "provided by the user-reference context."
+    "provided by the user-reference context. When answering local-file "
+    "questions, answer directly and concisely. Do not mention internal tool "
+    "names, tool calls, or the retrieval process. Mention the file only when "
+    "the user asks for attribution or naming it materially helps; when "
+    "needed, use its filename only, not its full path."
 )

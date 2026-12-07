@@ -326,10 +326,11 @@ def read_referenced_files(
         sections.append(
             "For questions about these large files, retrieve the needed facts "
             "instead of guessing from previews, file size, or earlier "
-            "assistant answers. Use inspect_referenced_file for an outline "
-            "and exact line count, search_referenced_file for literal "
-            "matches, and read_referenced_file_range for specific 1-based "
-            "line ranges. These tools only accept the F-n IDs listed above."
+            "assistant answers. Use the available file-inspection, search, "
+            "and line-range tools as needed. Answer directly without naming "
+            "internal tools or describing retrieval. If file attribution is "
+            "useful or requested, use only the filename. These tools accept "
+            "only the F-n IDs listed above."
         )
 
     return ReferencedFiles(
