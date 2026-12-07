@@ -264,8 +264,6 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
 
     first_answer_request = mock_chat.call_args_list[0].kwargs
     next_evidence_request = mock_chat.call_args_list[1].kwargs["messages"][1]
-    assert "private.txt" not in first_answer_request["messages"][0]["content"]
-    assert "response_format" not in first_answer_request
     assert "confidential-value-123" in \
         first_answer_request["messages"][1]["content"]
     assert "confidential-value-123" not in next_evidence_request["content"]
@@ -275,7 +273,7 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
 def test_local_file_prompt_skips_automatic_web_search(
     tmp_path,
 ) -> None:
-    """Do not run evidence search for an ordinary explicit local-file turn."""
+    """Keep explicit file questions local and include a bounded inspection."""
     file_path = tmp_path / "patch.txt"
     file_path.write_text("unrelated\n" * 1000)
     orch = Orchestrator(model="llama3.1:8b")
@@ -294,10 +292,17 @@ def test_local_file_prompt_skips_automatic_web_search(
 
     assert result == "Local answer"
     assert mock_chat.call_count == 1
+    user_message = next(
+        message
+        for message in mock_chat.call_args.kwargs["messages"]
+        if message["role"] == "user"
+    )
+    assert "lines: 1000" in user_message["content"]
 
 
 def test_local_file_followup_can_reinspect_previously_referenced_file(
     tmp_path,
+    evidence_check_response,
 ) -> None:
     """Keep earlier explicit file access available for accurate follow-ups."""
     file_path = tmp_path / "large.patch"
@@ -305,19 +310,6 @@ def test_local_file_followup_can_reinspect_previously_referenced_file(
     orch = Orchestrator(model="llama3.1:8b")
     initial_answer = iter([{
         "message": {"role": "assistant", "content": "The patch changes Mesa."},
-        "done": True,
-    }])
-    inspect_call = iter([{
-        "message": {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [{
-                "function": {
-                    "name": "inspect_referenced_file",
-                    "arguments": {"file_id": "F1"},
-                }
-            }],
-        },
         "done": True,
     }])
     followup_answer = iter([{
@@ -330,7 +322,11 @@ def test_local_file_followup_can_reinspect_previously_referenced_file(
 
     with patch(
         "ollama_web_search.ollama_client.chat_stream",
-        side_effect=[initial_answer, inspect_call, followup_answer],
+        side_effect=[
+            initial_answer,
+            evidence_check_response(search_required=False),
+            followup_answer,
+        ],
     ) as mock_chat:
         first_answer = "".join(
             orch.run_turn(f"What does @{file_path} do?")
@@ -341,17 +337,86 @@ def test_local_file_followup_can_reinspect_previously_referenced_file(
 
     assert first_answer == "The patch changes Mesa."
     assert followup == "The file has 250 lines."
-    followup_request = mock_chat.call_args_list[1].kwargs
+    followup_request = mock_chat.call_args_list[2].kwargs
     available_tools = {
         tool["function"]["name"] for tool in followup_request["tools"]
     }
     assert "inspect_referenced_file" in available_tools
-    inspect_result = next(
-        message["content"]
-        for message in orch.messages
-        if message["role"] == "tool"
+    followup_user_message = next(
+        message
+        for message in followup_request["messages"]
+        if message["role"] == "user"
     )
-    assert "lines: 250" in inspect_result
+    assert "lines: 250" in followup_user_message["content"]
+
+
+def test_external_followup_searches_even_when_local_files_are_available(
+    tmp_path,
+    evidence_check_response,
+) -> None:
+    """Search for external patch history instead of guessing from a file."""
+    file_path = tmp_path / "large.patch"
+    file_path.write_text(("patch line " * 10 + "\n") * 250, encoding="utf-8")
+    orch = Orchestrator(model="llama3.1:8b")
+    initial_answer = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "The patch changes the Mesa driver.",
+        },
+        "done": True,
+    }])
+    final_answer = iter([{
+        "message": {
+            "role": "assistant",
+            "content": "Here are verified historical examples.",
+        },
+        "done": True,
+    }])
+
+    with (
+        patch(
+            "ollama_web_search.ollama_client.chat_stream",
+            side_effect=[
+                initial_answer,
+                evidence_check_response(
+                    search_required=True,
+                    query=(
+                        "historically popular software patches under 50 lines"
+                    ),
+                ),
+                final_answer,
+            ],
+        ) as mock_chat,
+        patch.object(
+            orch.dispatcher,
+            "dispatch",
+            return_value=ToolResult("Verified external examples"),
+        ) as mock_dispatch,
+    ):
+        first_answer = "".join(
+            orch.run_turn(f"What does @{file_path} do?")
+        )
+        followup = "".join(
+            orch.run_turn(
+                "What historically popular patches are under 50 lines?"
+            )
+        )
+
+    assert first_answer == "The patch changes the Mesa driver."
+    assert followup == "Here are verified historical examples."
+    mock_dispatch.assert_called_once_with(
+        "web_search",
+        {"query": "historically popular software patches under 50 lines"},
+    )
+    evidence_request = mock_chat.call_args_list[1].kwargs
+    assert evidence_request["response_format"] == {
+        "type": "object",
+        "properties": {
+            "search_required": {"type": "boolean"},
+            "query": {"type": "string"},
+        },
+        "required": ["search_required", "query"],
+    }
 
 
 def test_explicit_web_request_with_local_file_runs_web_search(

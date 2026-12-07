@@ -13,6 +13,7 @@ from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
 from ollama_web_search.referenced_files import (
     LOCAL_FILE_CONTEXT_MARKER,
     ReferencedFiles,
+    extract_file_references,
     read_referenced_files,
 )
 from ollama_web_search.models import Source, ToolResult
@@ -33,9 +34,23 @@ _EVIDENCE_DECISION_SCHEMA = {
 _EVIDENCE_CHECK_PROMPT = (
     "Decide whether the user's current request needs web search. "
     "Search is required for factual details that are not directly supported "
-    "by the retrieved evidence, including missing details in a follow-up "
-    "about the same subject. Prior assistant claims are context, not "
-    "evidence. Only tool results count as retrieved evidence. "
+    "by retrieved evidence, including missing details in follow-ups. "
+    "Treat evidence from local-file tools as evidence only about the contents "
+    "of those files; it does not support broader claims about history, "
+    "popularity, conventions, or external events. Search for factual "
+    "historical/current examples, external comparisons, and industry "
+    "conventions when local file evidence cannot establish them. Interpret "
+    "requests such as 'find more information' using the conversation context "
+    "and search when they ask to expand beyond the referenced file. Prior "
+    "assistant claims are context, not evidence, and must not be repeated as "
+    "facts without tool evidence. Only tool results count as retrieved "
+    "evidence. For questions about the contents, metadata, or exact facts "
+    "of a referenced file, do not require web search; the assistant can use "
+    "the available local-file tools even when those facts have not yet been "
+    "retrieved. For questions about external history, popularity, standards, "
+    "or broader context, require web search when retrieved evidence does not "
+    "support the answer, even if a local file is available. Never send local "
+    "file contents to web search. "
     "If any requested fact is "
     "missing or evidence is ambiguous, set search_required to true and "
     "provide a concise query for the missing facts. Set it to false only "
@@ -60,8 +75,10 @@ _EXPLICIT_WEB_REQUEST_PATTERN = re.compile(
     official\s+(?:documentation|source|website))
     """
 )
-
-
+_LOCAL_FILE_QUESTION_PATTERN = re.compile(
+    r"\b(?:file|patch|diff|lines?|line\s+count|size|bytes|changes?|effect)\b",
+    re.IGNORECASE,
+)
 def _normalize_text_tool_calls(
     text: str,
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
@@ -249,8 +266,7 @@ class Orchestrator:
 
     @staticmethod
     def _has_explicit_web_request(user_prompt: str) -> bool:
-        """Whether the user explicitly asks for web or current external
-        info."""
+        """Whether the user explicitly asks for web or current external info."""
         return bool(_EXPLICIT_WEB_REQUEST_PATTERN.search(user_prompt))
 
     def _search_query_if_needed(self, user_prompt: str) -> str | None:
@@ -405,6 +421,7 @@ class Orchestrator:
         """Run a single turn of interaction: send the user prompt to the model,
         handle tool invocations, and yield the model's response."""
         checkpoint = len(self.messages)
+        current_file_references = extract_file_references(user_prompt)
         referenced_files = read_referenced_files(
             user_prompt,
             previous_paths=self._conversation_file_paths,
@@ -438,10 +455,11 @@ class Orchestrator:
                 self.enable_search
                 and self.dispatcher
                 and (
-                    referenced_files is None
+                    not current_file_references
                     or self._has_explicit_web_request(user_prompt)
                 )
             )
+            search_query: str | None = None
             if should_check_web_search:
                 search_query = self._search_query_if_needed(user_prompt)
                 if search_query:
@@ -490,6 +508,36 @@ class Orchestrator:
                     )
                 elif referenced_files.errors:
                     print(result_text, file=sys.stderr)
+
+                should_inspect_files = (
+                    referenced_files.has_large_files
+                    and (
+                        bool(current_file_references)
+                        or (
+                            search_query is None
+                            and bool(
+                                _LOCAL_FILE_QUESTION_PATTERN.search(
+                                    user_prompt
+                                )
+                            )
+                        )
+                    )
+                )
+                if should_inspect_files:
+                    inspection_results = []
+                    for file_id, file in referenced_files.files.items():
+                        if file.direct_contents is None:
+                            result = self._dispatch_tool(
+                                "inspect_referenced_file",
+                                {"file_id": file_id},
+                            )
+                            inspection_results.append(result.text)
+                    if inspection_results:
+                        user_message["content"] += (
+                            "\n\n<local-file-inspection-results>\n"
+                            + "\n\n".join(inspection_results)
+                            + "\n</local-file-inspection-results>"
+                        )
 
             while True:
                 tools_for_pass = None

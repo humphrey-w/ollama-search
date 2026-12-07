@@ -234,11 +234,8 @@ class ReferencedFiles:
         return ToolResult(text)
 
 
-def read_referenced_files(
-    prompt: str,
-    previous_paths: tuple[str, ...] = (),
-) -> ReferencedFiles | None:
-    """Resolve current and conversation-authorized paths for this turn."""
+def extract_file_references(prompt: str) -> tuple[str, ...]:
+    """Return distinct file paths explicitly referenced in a prompt."""
     references: list[str] = []
     seen_references: set[str] = set()
     for match in _FILE_REFERENCE_PATTERN.finditer(prompt):
@@ -249,6 +246,16 @@ def read_referenced_files(
             references.append(path)
             seen_references.add(path)
 
+    return tuple(references)
+
+
+def read_referenced_files(
+    prompt: str,
+    previous_paths: tuple[str, ...] = (),
+) -> ReferencedFiles | None:
+    """Resolve current and conversation-authorized paths for this turn."""
+    references = list(extract_file_references(prompt))
+    seen_references = set(references)
     for path in previous_paths:
         if path not in seen_references:
             references.append(path)
