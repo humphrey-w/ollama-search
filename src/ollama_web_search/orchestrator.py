@@ -79,6 +79,8 @@ _LOCAL_FILE_QUESTION_PATTERN = re.compile(
     r"\b(?:file|patch|diff|lines?|line\s+count|size|bytes|changes?|effect)\b",
     re.IGNORECASE,
 )
+
+
 def _normalize_text_tool_calls(
     text: str,
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
@@ -266,7 +268,8 @@ class Orchestrator:
 
     @staticmethod
     def _has_explicit_web_request(user_prompt: str) -> bool:
-        """Whether the user explicitly asks for web or current external info."""
+        """Whether the user explicitly asks for web or current external
+        info."""
         return bool(_EXPLICIT_WEB_REQUEST_PATTERN.search(user_prompt))
 
     def _search_query_if_needed(self, user_prompt: str) -> str | None:
