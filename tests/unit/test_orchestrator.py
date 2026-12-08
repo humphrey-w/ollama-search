@@ -1,5 +1,5 @@
 """Unit tests for the Orchestrator class."""
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 
@@ -405,10 +405,12 @@ def test_external_followup_searches_even_when_local_files_are_available(
 
     assert first_answer == "The patch changes the Mesa driver."
     assert followup == "Here are verified historical examples."
-    mock_dispatch.assert_called_once_with(
+    mock_dispatch.assert_any_call(
         "web_search",
         {"query": "historically popular software patches under 50 lines"},
+        ANY,
     )
+    assert mock_dispatch.call_count == 2
     evidence_request = mock_chat.call_args_list[1].kwargs
     assert evidence_request["response_format"] == {
         "type": "object",
@@ -458,6 +460,7 @@ def test_explicit_web_request_with_local_file_runs_web_search(
     mock_dispatch.assert_called_once_with(
         "web_search",
         {"query": "Mesa patch installation"},
+        ANY,
     )
     assert mock_chat.call_count == 2
 
@@ -512,7 +515,8 @@ def test_tool_call_uses_injected_dispatcher(evidence_check_response):
     assert result == "Linux 6.12"
     mock_dispatch.assert_called_once_with(
         "web_search",
-        {"query": "latest kernel"}
+        {"query": "latest kernel"},
+        ANY,
     )
     assert mock_chat.call_count == 3
     tool_message = next(
@@ -778,6 +782,7 @@ def test_missing_followup_evidence_triggers_search_before_answer(
     mock_dispatch.assert_called_once_with(
         "web_search",
         {"query": "Path of Exile 2 1.0 campaign number of acts"},
+        ANY,
     )
     assert mock_chat.call_args_list[0].kwargs["response_format"] == {
         "type": "object",

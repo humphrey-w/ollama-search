@@ -12,18 +12,16 @@ from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
 from ollama_web_search.tools.local_files import (
     LOCAL_FILE_CONTEXT_MARKER,
-    ReferencedFiles,
     extract_file_references,
     read_referenced_files,
 )
 from ollama_web_search.models.source import Source
 from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.tools.common.source_names import prefer_site_name
-from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
-from ollama_web_search.tools.local_files import (
-    TOOL_NAMES as LOCAL_FILE_TOOL_NAMES,
-    TOOL_SCHEMAS as LOCAL_FILE_TOOL_SCHEMAS,
-    dispatch as dispatch_local_file_tool,
+from ollama_web_search.tools import (
+    ToolContext,
+    ToolDispatcher,
+    create_tool_dispatcher,
 )
 from ollama_web_search.tools.common.urls import is_linkable_source_url
 
@@ -245,7 +243,6 @@ class Orchestrator:
         self.on_tool_result = on_tool_result
         self._source_ids: dict[str, str] = {}
         self.source_catalog: dict[str, Source] = {}
-        self._active_referenced_files: ReferencedFiles | None = None
         self._conversation_file_paths: tuple[str, ...] = ()
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT}
@@ -335,26 +332,22 @@ class Orchestrator:
         self,
         tool_name: str,
         arguments: dict[str, Any],
+        context: ToolContext | None = None,
     ) -> ToolResult:
         """Run a tool, attach citation IDs, and notify CLI listeners."""
+        context = context or ToolContext(
+            web_search_enabled=self.enable_search,
+        )
         status = self._format_status(tool_name, arguments)
         if self.on_tool_status:
             self.on_tool_status(status)
         else:
             print(f"\033[90m{status}\033[0m", file=sys.stderr)
 
-        if tool_name in LOCAL_FILE_TOOL_NAMES:
-            result = dispatch_local_file_tool(
-                self._active_referenced_files,
-                tool_name,
-                arguments,
-            )
-            if self.on_tool_result:
-                self.on_tool_result(tool_name, arguments, result)
-            return result
-
-        result = self.dispatcher.dispatch(tool_name, arguments)
-        result = self._attach_source_markers(result, self._source_ids)
+        result = self.dispatcher.dispatch(tool_name, arguments, context)
+        registered_tool = self.dispatcher.registry.get(tool_name)
+        if registered_tool is not None and registered_tool.source_bearing:
+            result = self._attach_source_markers(result, self._source_ids)
         for source in result.sources:
             if source.citation_id is None:
                 continue
@@ -442,20 +435,11 @@ class Orchestrator:
         user_message = {"role": "user", "content": user_prompt}
         self.messages.append(user_message)
 
-        base_schemas = (
-            self.dispatcher.registry.schemas
-            if self.enable_search and self.dispatcher
-            else []
+        context = ToolContext(
+            web_search_enabled=self.enable_search,
+            referenced_files=referenced_files,
         )
-        active_schemas = base_schemas + (
-            LOCAL_FILE_TOOL_SCHEMAS
-            if (
-                referenced_files is not None
-                and referenced_files.has_large_files
-            )
-            else []
-        )
-        self._active_referenced_files = referenced_files
+        active_schemas = self.dispatcher.schemas_for(context)
 
         try:
             iterations = 0
@@ -485,6 +469,7 @@ class Orchestrator:
                     search_result = self._dispatch_tool(
                         "web_search",
                         search_arguments,
+                        context,
                     )
                     self.messages.append({
                         "role": "tool",
@@ -538,6 +523,7 @@ class Orchestrator:
                             result = self._dispatch_tool(
                                 "inspect_referenced_file",
                                 {"file_id": file_id},
+                                context,
                             )
                             inspection_results.append(result.text)
                     if inspection_results:
@@ -624,6 +610,7 @@ class Orchestrator:
                     tool_output = self._dispatch_tool(
                         name,
                         args,
+                        context,
                     )
                     self.messages.append({
                         "role": "tool",
@@ -635,5 +622,3 @@ class Orchestrator:
         except BaseException:
             del self.messages[checkpoint:]
             raise
-        finally:
-            self._active_referenced_files = None

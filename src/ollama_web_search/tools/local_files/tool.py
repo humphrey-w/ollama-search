@@ -3,6 +3,8 @@ from typing import Any
 
 from ollama_web_search.tools.local_files.references import ReferencedFiles
 from ollama_web_search.models.tool_result import ToolResult
+from ollama_web_search.tools.context import ToolContext
+from ollama_web_search.tools.registry import ToolRegistry
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -95,3 +97,30 @@ def dispatch(
         arguments.get("start_line"),
         arguments.get("end_line"),
     )
+
+
+def register_tools(registry: ToolRegistry) -> None:
+    """Register local tools, available only with large referenced files."""
+    def is_available(context: ToolContext) -> bool:
+        return (
+            context.referenced_files is not None
+            and context.referenced_files.has_large_files
+        )
+
+    for schema in TOOL_SCHEMAS:
+        tool_name = schema["function"]["name"]
+
+        def handler(
+            context: ToolContext,
+            arguments: dict[str, Any],
+            *,
+            name: str = tool_name,
+        ) -> ToolResult:
+            return dispatch(context.referenced_files, name, arguments)
+
+        registry.register(
+            schema,
+            handler,
+            is_available=is_available,
+            source_bearing=False,
+        )

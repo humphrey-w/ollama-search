@@ -139,10 +139,10 @@ def test_orchestrator_chains_search_then_fetch_page(
         patch.object(
             dispatcher,
             "dispatch",
-            side_effect=lambda name, args: (
+            side_effect=lambda name, args, context: (
                 search_result
                 if name == "web_search"
-                else original_dispatch(name, args)
+                else original_dispatch(name, args, context)
             ),
         ),
     ):

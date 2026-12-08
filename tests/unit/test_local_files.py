@@ -4,6 +4,8 @@ from ollama_web_search.tools.local_files.references import (
     read_referenced_files,
 )
 from ollama_web_search.tools.local_files import tool as local_file_tools
+from ollama_web_search.tools import create_tool_dispatcher
+from ollama_web_search.tools.context import ToolContext
 
 
 def test_small_file_is_included_directly(tmp_path) -> None:
@@ -97,6 +99,37 @@ def test_retrieval_cannot_access_unreferenced_paths(tmp_path) -> None:
         {"file_id": str(second), "start_line": 1, "end_line": 1},
     )
     assert "Unknown file ID" in denied.text
+
+
+def test_local_tools_dispatch_only_with_per_turn_file_context(
+    tmp_path,
+) -> None:
+    """Register local schemas globally but authorize them only per turn."""
+    file_path = tmp_path / "large.txt"
+    file_path.write_text("line\n" * 2000, encoding="utf-8")
+    referenced_files = read_referenced_files(f"Inspect @{file_path}")
+    assert referenced_files is not None
+    dispatcher = create_tool_dispatcher()
+    context = ToolContext(
+        web_search_enabled=False,
+        referenced_files=referenced_files,
+    )
+
+    schema_names = {
+        schema["function"]["name"]
+        for schema in dispatcher.schemas_for(context)
+    }
+    assert "inspect_referenced_file" in schema_names
+    assert "web_search" not in schema_names
+    assert "Size:" in dispatcher.dispatch(
+        "inspect_referenced_file",
+        {"file_id": "F1"},
+        context,
+    ).text
+    assert "not available" in dispatcher.dispatch(
+        "inspect_referenced_file",
+        {"file_id": "F1"},
+    ).text
 
 
 def test_retrieval_rejects_invalid_queries_and_line_ranges(tmp_path) -> None:
