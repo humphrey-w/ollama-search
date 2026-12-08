@@ -1,7 +1,7 @@
 """Model-facing tools for bounded access to explicitly referenced files."""
 from typing import Any
 
-from ollama_web_search.referenced_files import ReferencedFiles
+from ollama_web_search.tools.local_files.references import ReferencedFiles
 from ollama_web_search.models.tool_result import ToolResult
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [

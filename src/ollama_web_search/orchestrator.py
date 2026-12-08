@@ -10,7 +10,7 @@ from typing import Any, Iterator
 from ollama_web_search.clients import ollama
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
-from ollama_web_search.referenced_files import (
+from ollama_web_search.tools.local_files import (
     LOCAL_FILE_CONTEXT_MARKER,
     ReferencedFiles,
     extract_file_references,
@@ -18,10 +18,14 @@ from ollama_web_search.referenced_files import (
 )
 from ollama_web_search.models.source import Source
 from ollama_web_search.models.tool_result import ToolResult
-from ollama_web_search.source_names import prefer_site_name
+from ollama_web_search.tools.common.source_names import prefer_site_name
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
-from ollama_web_search.tools import local_files as local_file_tools
-from ollama_web_search.urls import is_linkable_source_url
+from ollama_web_search.tools.local_files import (
+    TOOL_NAMES as LOCAL_FILE_TOOL_NAMES,
+    TOOL_SCHEMAS as LOCAL_FILE_TOOL_SCHEMAS,
+    dispatch as dispatch_local_file_tool,
+)
+from ollama_web_search.tools.common.urls import is_linkable_source_url
 
 _URL_PATTERN = re.compile(r"https?://[^\s<>\])]+", re.IGNORECASE)
 _EVIDENCE_DECISION_SCHEMA = {
@@ -339,8 +343,8 @@ class Orchestrator:
         else:
             print(f"\033[90m{status}\033[0m", file=sys.stderr)
 
-        if tool_name in local_file_tools.TOOL_NAMES:
-            result = local_file_tools.dispatch(
+        if tool_name in LOCAL_FILE_TOOL_NAMES:
+            result = dispatch_local_file_tool(
                 self._active_referenced_files,
                 tool_name,
                 arguments,
@@ -444,7 +448,7 @@ class Orchestrator:
             else []
         )
         active_schemas = base_schemas + (
-            local_file_tools.TOOL_SCHEMAS
+            LOCAL_FILE_TOOL_SCHEMAS
             if (
                 referenced_files is not None
                 and referenced_files.has_large_files

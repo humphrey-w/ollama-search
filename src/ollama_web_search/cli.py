@@ -19,8 +19,8 @@ from ollama_web_search.clients.ollama import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.models.source import Source
 from ollama_web_search.models.tool_result import ToolResult
-from ollama_web_search.source_names import normalize_site_name
-from ollama_web_search.urls import is_linkable_source_url
+from ollama_web_search.tools.common.source_names import normalize_site_name
+from ollama_web_search.tools.common.urls import is_linkable_source_url
 
 try:
     from rich.console import Console

@@ -3,7 +3,7 @@ import io
 import json
 from unittest.mock import patch
 
-from ollama_web_search.tools import searxng
+from ollama_web_search.tools.web_search import tool as searxng
 
 
 def test_search_formats_results_and_sources():

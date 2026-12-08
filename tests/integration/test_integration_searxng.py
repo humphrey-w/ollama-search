@@ -11,7 +11,7 @@ def test_dispatcher_registry_and_searxng_search(mock_searxng_url: str) -> None:
     schema_names = [s["function"]["name"] for s in dispatcher.registry.schemas]
     assert "web_search" in schema_names
 
-    with patch("ollama_web_search.tools.searxng.SEARXNG_BASE_URL",
+    with patch("ollama_web_search.tools.web_search.tool.SEARXNG_BASE_URL",
                mock_searxng_url):
         output = dispatcher.dispatch(
             "web_search",
@@ -19,7 +19,8 @@ def test_dispatcher_registry_and_searxng_search(mock_searxng_url: str) -> None:
         )
     assert "Title: Docs for python hatchling tutorial" in output.text
     assert "URL: https://example.org" in output.text
-    assert "Snippet: Detailed guide about python hatchling tutorial." in output.text
+    assert "Snippet: Detailed guide about python hatchling tutorial." \
+        in output.text
     assert "Secondary Source" not in output.text
     assert len(output.sources) == 1
     assert output.sources[0].url == "https://example.org"
@@ -30,7 +31,7 @@ def test_dispatcher_searxng_empty_results(mock_searxng_url: str) -> None:
     HTTP."""
     dispatcher = create_tool_dispatcher()
 
-    with patch("ollama_web_search.tools.searxng.SEARXNG_BASE_URL",
+    with patch("ollama_web_search.tools.web_search.tool.SEARXNG_BASE_URL",
                mock_searxng_url):
         output = dispatcher.dispatch("web_search", {"query": "empty_query"})
 
@@ -41,7 +42,7 @@ def test_dispatcher_handles_unreachable_searxng() -> None:
     """Verifies clean error string when SearXNG port is closed."""
     dispatcher = create_tool_dispatcher()
 
-    with patch("ollama_web_search.tools.searxng.SEARXNG_BASE_URL",
+    with patch("ollama_web_search.tools.web_search.tool.SEARXNG_BASE_URL",
                "http://127.0.0.1:9"):
         output = dispatcher.dispatch("web_search", {"query": "test"})
 

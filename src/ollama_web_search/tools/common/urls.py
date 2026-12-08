@@ -1,4 +1,4 @@
-"""URL validation helpers."""
+"""Shared URL validation helpers for source links."""
 import ipaddress
 from urllib.parse import urlsplit
 

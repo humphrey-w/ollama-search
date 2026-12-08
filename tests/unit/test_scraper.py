@@ -5,7 +5,7 @@ from ollama_web_search.orchestrator import Orchestrator
 from ollama_web_search.tools import create_tool_dispatcher
 from ollama_web_search.models.source import Source
 from ollama_web_search.models.tool_result import ToolResult
-from ollama_web_search.tools.scraper import _TextExtractor, fetch_page
+from ollama_web_search.tools.page_fetch.tool import _TextExtractor, fetch_page
 
 
 def test_fetch_page_extracts_clean_text_and_strips_scripts(

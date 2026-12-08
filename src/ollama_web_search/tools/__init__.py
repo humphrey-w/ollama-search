@@ -1,6 +1,6 @@
 """The module manages and dispatches tool calls."""
 
-from ollama_web_search.tools import searxng, scraper
+from ollama_web_search.tools import page_fetch, web_search
 from ollama_web_search.tools.dispatcher import ToolDispatcher
 from ollama_web_search.tools.registry import ToolRegistry
 
@@ -8,8 +8,8 @@ from ollama_web_search.tools.registry import ToolRegistry
 def create_tool_dispatcher() -> ToolDispatcher:
     """Create a ToolDispatcher with registered tools."""
     registry = ToolRegistry()
-    registry.register(searxng.TOOL_SCHEMA, searxng.search)
-    registry.register(scraper.TOOL_SCHEMA, scraper.fetch_page)
+    registry.register(web_search.TOOL_SCHEMA, web_search.search)
+    registry.register(page_fetch.TOOL_SCHEMA, page_fetch.fetch_page)
     return ToolDispatcher(registry)
 
 

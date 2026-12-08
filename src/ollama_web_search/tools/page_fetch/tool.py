@@ -1,4 +1,4 @@
-"""HTML scraper tool for Ollama Search."""
+"""HTML page-fetch tool."""
 from html.parser import HTMLParser
 import re
 import urllib.error
@@ -8,7 +8,7 @@ import urllib.request
 from ollama_web_search.config import MAX_PAGE_CHARS, REQUEST_TIMEOUT
 from ollama_web_search.models.source import SiteNameSource, Source
 from ollama_web_search.models.tool_result import ToolResult
-from ollama_web_search.source_names import normalize_site_name
+from ollama_web_search.tools.common.source_names import normalize_site_name
 
 TOOL_SCHEMA = {
     "type": "function",

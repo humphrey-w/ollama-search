@@ -1,9 +1,9 @@
 """Tests for bounded retrieval from explicitly referenced local files."""
-from ollama_web_search.referenced_files import (
+from ollama_web_search.tools.local_files.references import (
     LOCAL_FILE_CONTEXT_MARKER,
     read_referenced_files,
 )
-from ollama_web_search.tools import local_files as local_file_tools
+from ollama_web_search.tools.local_files import tool as local_file_tools
 
 
 def test_small_file_is_included_directly(tmp_path) -> None:
