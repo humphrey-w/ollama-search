@@ -6,7 +6,8 @@ import urllib.parse
 import urllib.request
 
 from ollama_web_search.config import MAX_PAGE_CHARS, REQUEST_TIMEOUT
-from ollama_web_search.models import SiteNameSource, Source, ToolResult
+from ollama_web_search.models.source import SiteNameSource, Source
+from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.source_names import normalize_site_name
 
 TOOL_SCHEMA = {

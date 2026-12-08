@@ -7,7 +7,7 @@ from dataclasses import replace
 import re
 from typing import Any, Iterator
 
-from ollama_web_search import ollama_client
+from ollama_web_search.clients import ollama
 from ollama_web_search.config import (DEFAULT_MODEL, SYSTEM_PROMPT,
                                       MAX_TOOL_ITERATIONS)
 from ollama_web_search.referenced_files import (
@@ -16,7 +16,8 @@ from ollama_web_search.referenced_files import (
     extract_file_references,
     read_referenced_files,
 )
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models.source import Source
+from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.source_names import prefer_site_name
 from ollama_web_search.tools import ToolDispatcher, create_tool_dispatcher
 from ollama_web_search.tools import local_files as local_file_tools
@@ -297,7 +298,7 @@ class Orchestrator:
             "Current user request:\n"
             f"{user_prompt}"
         )
-        decision_chunks = ollama_client.chat_stream(
+        decision_chunks = ollama.chat_stream(
             messages=[
                 {"role": "system", "content": _EVIDENCE_CHECK_PROMPT},
                 {"role": "user", "content": request},
@@ -558,7 +559,7 @@ class Orchestrator:
                     ThinkingFilter() if not self.show_thinking else None
                 )
 
-                for chunk in ollama_client.chat_stream(
+                for chunk in ollama.chat_stream(
                     messages=self.messages,
                     model=self.model,
                     tools=tools_for_pass,

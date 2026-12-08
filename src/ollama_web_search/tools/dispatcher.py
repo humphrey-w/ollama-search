@@ -1,6 +1,6 @@
 """Dispatcher for executing tool calls from the tool registry."""
 from typing import Any
-from ollama_web_search.models import ToolResult
+from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.tools.registry import ToolRegistry
 
 

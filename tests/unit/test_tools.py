@@ -2,7 +2,8 @@
 import pytest
 from ollama_web_search.tools.dispatcher import ToolDispatcher
 from ollama_web_search.tools.registry import ToolRegistry
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models.source import Source
+from ollama_web_search.models.tool_result import ToolResult
 
 SAMPLE_SCHEMA = {
     "type": "function",

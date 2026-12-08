@@ -1,5 +1,5 @@
 """Normalization and precedence rules for retrieved source names."""
-from ollama_web_search.models import SiteNameSource, Source
+from ollama_web_search.models.source import SiteNameSource, Source
 
 _SITE_NAME_SOURCE_PRIORITY: dict[SiteNameSource, int] = {
     "search_provider": 2,

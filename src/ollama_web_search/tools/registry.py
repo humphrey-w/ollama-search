@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from ollama_web_search.models import ToolResult
+from ollama_web_search.models.tool_result import ToolResult
 
 
 @dataclass(frozen=True)

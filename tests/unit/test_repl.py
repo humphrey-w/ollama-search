@@ -34,7 +34,7 @@ def test_orchestrator_retains_multi_turn_history_and_resets(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[
             evidence_check_response(),
             turn1,
@@ -87,7 +87,7 @@ def test_orchestrator_rolls_back_on_interruption(
         raise KeyboardInterrupt()
 
     with (
-        patch("ollama_web_search.ollama_client.chat_stream",
+        patch("ollama_web_search.clients.ollama.chat_stream",
               side_effect=[
                   evidence_check_response(),
                   pass1,
@@ -133,7 +133,7 @@ def test_cli_repl_handles_commands_and_exit(
             cli, "_create_repl_session", return_value=session
         ) as factory,
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             return_value=stream,
         ),
     ):
@@ -499,7 +499,7 @@ def test_execute_turn_reports_referenced_file_read_errors(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         return_value=answer,
     ):
         assert cli._execute_turn(  # pylint: disable=protected-access

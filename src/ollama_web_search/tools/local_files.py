@@ -2,7 +2,7 @@
 from typing import Any
 
 from ollama_web_search.referenced_files import ReferencedFiles
-from ollama_web_search.models import ToolResult
+from ollama_web_search.models.tool_result import ToolResult
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {

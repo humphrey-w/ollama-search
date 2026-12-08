@@ -1,4 +1,4 @@
-"""Client for interacting with the local Ollama server."""
+"""Client for interacting with the Ollama server."""
 import json
 import urllib.error
 import urllib.request

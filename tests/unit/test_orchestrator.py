@@ -8,7 +8,8 @@ from ollama_web_search.orchestrator import (
     _normalize_text_tool_calls,
 )
 from ollama_web_search.tools import create_tool_dispatcher
-from ollama_web_search.models import SiteNameSource, Source, ToolResult
+from ollama_web_search.models.source import SiteNameSource, Source
+from ollama_web_search.models.tool_result import ToolResult
 
 
 def test_normalize_text_tool_calls() -> None:
@@ -58,7 +59,7 @@ def test_direct_reply_without_tool_call(evidence_check_response):
     ])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[evidence_check_response(), stream],
     ) as mock_chat:
         result = "".join(orch.run_turn("What is 2 + 2?"))
@@ -81,7 +82,7 @@ def test_run_turn_includes_explicit_local_file_in_model_context(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         return_value=answer,
     ) as mock_chat:
         result = "".join(orch.run_turn(f"Summarize @{file_path}"))
@@ -131,7 +132,7 @@ def test_large_referenced_file_is_retrieved_by_model_tool_calls(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[search_call, final_answer],
     ) as mock_chat:
         result = "".join(
@@ -190,7 +191,7 @@ def test_text_tool_call_is_executed_without_displaying_markup(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[tool_pass, final_pass],
     ) as mock_chat:
         result = "".join(orch.run_turn(f"Search @{file_path}"))
@@ -222,7 +223,7 @@ def test_run_turn_reports_local_file_read_errors(tmp_path) -> None:
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         return_value=answer,
     ):
         list(orch.run_turn(f"Summarize @{missing_file}"))
@@ -252,7 +253,7 @@ def test_local_file_contents_are_excluded_from_evidence_check_history(
     ]
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[
             *answer_streams[:1],
             evidence_check_response(search_required=False),
@@ -283,7 +284,7 @@ def test_local_file_prompt_skips_automatic_web_search(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         return_value=answer,
     ) as mock_chat:
         result = "".join(orch.run_turn(
@@ -321,7 +322,7 @@ def test_local_file_followup_can_reinspect_previously_referenced_file(
     }])
 
     with patch(
-        "ollama_web_search.ollama_client.chat_stream",
+        "ollama_web_search.clients.ollama.chat_stream",
         side_effect=[
             initial_answer,
             evidence_check_response(search_required=False),
@@ -375,7 +376,7 @@ def test_external_followup_searches_even_when_local_files_are_available(
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[
                 initial_answer,
                 evidence_check_response(
@@ -434,7 +435,7 @@ def test_explicit_web_request_with_local_file_runs_web_search(
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[
                 evidence_check_response(
                     search_required=True,
@@ -491,7 +492,7 @@ def test_tool_call_uses_injected_dispatcher(evidence_check_response):
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[evidence_check_response(), pass1, pass2]
         ) as mock_chat,
         patch.object(
@@ -555,7 +556,7 @@ def test_tool_callbacks_receive_status_and_result(evidence_check_response):
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[evidence_check_response(), pass1, pass2],
         ),
         patch.object(
@@ -616,7 +617,7 @@ def test_internal_source_urls_are_not_given_model_citation_markers(
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[
                 evidence_check_response(),
                 first_pass,
@@ -760,7 +761,7 @@ def test_missing_followup_evidence_triggers_search_before_answer(
 
     with (
         patch(
-            "ollama_web_search.ollama_client.chat_stream",
+            "ollama_web_search.clients.ollama.chat_stream",
             side_effect=[gate_stream, answer_stream],
         ) as mock_chat,
         patch.object(

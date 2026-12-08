@@ -56,7 +56,7 @@ def test_orchestrator_hides_and_shows_thinking_tokens(
 
     # Default: thinking hidden
     orch_hidden = Orchestrator(model="qwen3:8b", show_thinking=False)
-    with patch("ollama_web_search.ollama_client.chat_stream",
+    with patch("ollama_web_search.clients.ollama.chat_stream",
                side_effect=[
                    evidence_check_response(),
                    _make_stream(),
@@ -68,7 +68,7 @@ def test_orchestrator_hides_and_shows_thinking_tokens(
 
     # With show_thinking=True: both channels rendered
     orch_shown = Orchestrator(model="qwen3:8b", show_thinking=True)
-    with patch("ollama_web_search.ollama_client.chat_stream",
+    with patch("ollama_web_search.clients.ollama.chat_stream",
                side_effect=[
                    evidence_check_response(),
                    _make_stream(),

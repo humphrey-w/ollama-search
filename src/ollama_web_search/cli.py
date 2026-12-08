@@ -15,9 +15,10 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
 from prompt_toolkit.keys import Keys
 from ollama_web_search.config import DEFAULT_MODEL
-from ollama_web_search.ollama_client import OllamaConnectionError
+from ollama_web_search.clients.ollama import OllamaConnectionError
 from ollama_web_search.orchestrator import Orchestrator
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models.source import Source
+from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.source_names import normalize_site_name
 from ollama_web_search.urls import is_linkable_source_url
 

@@ -7,7 +7,8 @@ import re
 import stat
 from typing import BinaryIO, Callable, TextIO
 
-from ollama_web_search.models import ReferencedFile, ToolResult
+from ollama_web_search.models.referenced_file import ReferencedFile
+from ollama_web_search.models.tool_result import ToolResult
 
 _FILE_REFERENCE_PATTERN = re.compile(
     r"""(?<!\S)@(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s]+))"""

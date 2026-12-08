@@ -20,7 +20,7 @@ def test_repl_multi_turn_end_to_end_http(
 
     with (
         patch.object(cli, "_create_repl_session", return_value=session),
-        patch("ollama_web_search.ollama_client.OLLAMA_BASE_URL", ollama_url),
+        patch("ollama_web_search.clients.ollama.OLLAMA_BASE_URL", ollama_url),
         patch("ollama_web_search.tools.searxng.SEARXNG_BASE_URL",
               mock_searxng_url),
     ):

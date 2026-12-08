@@ -6,7 +6,8 @@ import urllib.request
 
 from ollama_web_search.config import (MAX_SEARCH_RESULTS, REQUEST_TIMEOUT,
                                       SEARXNG_BASE_URL)
-from ollama_web_search.models import Source, ToolResult
+from ollama_web_search.models.source import Source
+from ollama_web_search.models.tool_result import ToolResult
 from ollama_web_search.source_names import normalize_site_name
 
 TOOL_SCHEMA = {
